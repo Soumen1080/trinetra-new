@@ -37,7 +37,7 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
   /** Transform data into recharts format: each row is one application */
   const chartData = useMemo(() =>
     data
-      .filter((row) => row.x_years != null || row.z_years != null)
+      .filter((row) => row.x_years != null && row.y_years != null)
       .map((row) => ({
         name: row.application_name.length > 20
           ? row.application_name.slice(0, 18) + "…"
@@ -45,26 +45,26 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
         fullName: row.application_name,
         app_id: row.application_id,
         xYears: row.x_years ?? 0,
-        zYears: row.z_years ?? 0,
+        migrationYears: row.y_years ?? 0,
         yYear: yYear,
         deadline: row.migration_deadline_year,
-        overshoot: (row.x_years ?? 0) > (yYear - thisYear - (row.z_years ?? 0)),
+        overshoot: (row.x_years ?? 0) > (yYear - thisYear - (row.y_years ?? 0)),
       })),
     [data, yYear, thisYear]);
 
   const dataTable = (
     <table>
       <thead>
-        <tr><th>System</th><th>Data life (X)</th><th>Migration time (Z)</th><th>Deadline (Y−Z)</th><th>Overshoot?</th></tr>
+        <tr><th>System</th><th>Data life (X)</th><th>Migration time (Y)</th><th>Assessment deadline</th><th>Overshoot?</th></tr>
       </thead>
       <tbody>
         {data.map((row) => (
           <tr key={row.application_id}>
             <td><Link to={`/explorer?application_id=${row.application_id}`}>{row.application_name}</Link></td>
             <td>{row.x_years != null ? `${row.x_years} yr` : "Unknown"}</td>
-            <td>{row.z_years != null ? `${row.z_years} yr` : "Unknown"}</td>
+            <td>{row.y_years != null ? `${row.y_years} yr` : "Unknown"}</td>
             <td>{row.migration_deadline_year ?? "Needs context"}</td>
-            <td>{(row.x_years ?? 0) > (yYear - thisYear - (row.z_years ?? 0)) ? "⚠ Yes" : "✅ No"}</td>
+            <td>{row.x_years == null || row.y_years == null ? "Needs context" : row.x_years + row.y_years > yYear - thisYear ? "⚠ Yes" : "✅ No"}</td>
           </tr>
         ))}
       </tbody>
@@ -77,20 +77,20 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
       explainer={
         <div>
           <p><strong>How to read this chart:</strong></p>
-          <p>Each row is one system. The <strong>blue bar</strong> (X) is how long its data must stay secret. The <strong>teal bar</strong> (Z) is how long migration will take.</p>
-          <p>The <strong>dashed vertical line</strong> is Y — when a quantum computer could break the algorithm under the selected scenario.</p>
-          <p>If a system's bars extend past Y, it is in the <span style={{ color: "var(--p0)" }}>red overshoot zone</span> — migration must start immediately or data is at risk. Mosca's rule: if X + Z &gt; Y, act now.</p>
+          <p>Each row is one system. The <strong>blue bar</strong> (X) is how long its data must stay secret. The <strong>teal bar</strong> (Y) is how long migration will take.</p>
+          <p>The <strong>dashed vertical line</strong> marks the assumed horizon Z — when a quantum computer could break the algorithm under the selected scenario.</p>
+          <p>If a system's bars extend past Z, it is in the <span style={{ color: "var(--p0)" }}>red overshoot zone</span> — migration must start immediately or data is at risk. Mosca's rule: if X + Y &gt; Z, act now.</p>
           <p>Use the scenario slider to model optimistic (2040) or pessimistic (2030) timelines.</p>
         </div>
       }
-      note="Each row is one system. The red zone means X+Z > Y — act immediately."
+      note="Each row is one system. The red zone means X+Y exceeds the selected scenario horizon Z."
       dataTable={dataTable}
       loading={loading}
       height={Math.max(240, chartData.length * 52 + 60)}
     >
       {/* Scenario Y-slider */}
       <div className="timeline-controls">
-        <span>Quantum-break scenario (Y):</span>
+        <span>Assumed threat year:</span>
         {Object.keys(SCENARIO_YEARS).map((key) => (
           <button
             key={key}
@@ -117,7 +117,7 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
             aria-label="Custom quantum-break year"
           />
         )}
-        <span className="scenario-label">Y = {yYear}</span>
+        <span className="scenario-label">Z = {yYear - thisYear} years</span>
       </div>
 
       <ResponsiveContainer width="100%" height="100%">
@@ -142,13 +142,13 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
           <Tooltip
             formatter={(value: unknown, name: unknown) => [
               `${String(value ?? 0)} years`,
-              name === "xYears" ? "Data life (X)" : "Migration time (Z)",
+              name === "xYears" ? "Data life (X)" : "Migration time (Y)",
             ]}
             contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: "6px" }}
             labelStyle={{ color: "var(--text)", fontWeight: 700 }}
           />
           <Legend
-            formatter={(value: string) => value === "xYears" ? "Data life (X)" : "Migration time (Z)"}
+            formatter={(value: string) => value === "xYears" ? "Data life (X)" : "Migration time (Y)"}
             wrapperStyle={{ fontSize: 12 }}
           />
           {/* Overshoot region */}
@@ -163,10 +163,10 @@ export function MoscaTimeline({ data, loading = false }: MoscaTimelineProps) {
             x={yYear - thisYear}
             stroke="var(--p0)"
             strokeDasharray="6 3"
-            label={{ value: `Y=${yYear}`, position: "top", fill: "var(--p0)", fontSize: 11 }}
+            label={{ value: `Scenario: ${yYear}`, position: "top", fill: "var(--p0)", fontSize: 11 }}
           />
           <Bar dataKey="xYears" name="xYears" stackId="a" fill="var(--brand)" radius={[0, 0, 0, 0]} />
-          <Bar dataKey="zYears" name="zYears" stackId="a" fill="var(--p2)" radius={[0, 3, 3, 0]} />
+          <Bar dataKey="migrationYears" name="migrationYears" stackId="a" fill="var(--p2)" radius={[0, 3, 3, 0]} />
         </ComposedChart>
       </ResponsiveContainer>
     </ChartShell>

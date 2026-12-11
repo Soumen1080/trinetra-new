@@ -84,6 +84,7 @@ type Config struct {
 	Token          string
 	ScannerVersion string
 	ScannerName    string
+	ReadyEngines   []string
 	Logger         *slog.Logger
 	Scan           ScanFunc
 }
@@ -113,6 +114,13 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/v1/scan", s.handleScan)
 	mux.HandleFunc("GET /internal/v1/health", s.handleHealth)
+	mux.HandleFunc("GET /internal/v1/readiness", func(w http.ResponseWriter, r *http.Request) {
+		if !s.authorised(r) {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "invalid credentials")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"scanner": s.cfg.ScannerName, "engines": append([]string{}, s.cfg.ReadyEngines...)})
+	})
 	return mux
 }
 

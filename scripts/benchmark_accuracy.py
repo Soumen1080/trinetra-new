@@ -19,6 +19,7 @@ import json
 import re
 import subprocess
 import sys
+from typing import Any
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +31,8 @@ FIXTURES = REPO_ROOT / "tests" / "fixtures"
 #: The value is the algorithm each site must yield. Key sizes and modes are
 #: checked separately so a partial detection is visible rather than averaged away.
 EXPECTED: dict[str, str] = {
+    "wrapped_hash.ts:4": "sha256",
+    "openssl_adapter.cpp:4": "aes",
     # Python
     "crypto_usage.py:11": "rsa",
     "crypto_usage.py:16": "rsa",
@@ -136,7 +139,18 @@ class Report:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        groups = {}
+        for ext, language in {".py":"Python", ".go":"Go", ".java":"Java", ".js":"JavaScript", ".c":"C", ".ts":"TypeScript", ".cpp":"C++"}.items():
+            def count(sites):
+                return sum(Path(site.split(":")[0]).suffix == ext for site in sites)
+            tp, fp, fn = map(count, (self.true_positives, self.false_positives_negative_corpus, self.false_negatives))
+            groups[language] = dict(tp=tp, fp=fp, fn=fn, precision=tp/(tp+fp) if tp+fp else None,
+                                    recall=tp/(tp+fn) if tp+fn else None)
         return {
+            "stage": "source rules (Semgrep JSON)",
+            "source_by_language": groups,
+            "unmeasured_scanners": ["container", "cloud_hsm", "binary", "network"],
+            "unexpected_positive_sites_for_review": self.unexpected,
             "expected_sites": len(EXPECTED),
             "true_positives": len(self.true_positives),
             "false_negatives": len(self.false_negatives),
@@ -214,7 +228,10 @@ def run_semgrep(target: Path) -> list[dict]:
     completed = subprocess.run(command, capture_output=True, text=True, check=False)
     if not completed.stdout.strip():
         raise RuntimeError(f"semgrep produced no output: {completed.stderr[:400]}")
-    return json.loads(completed.stdout).get("results", [])
+    output = json.loads(completed.stdout)
+    if completed.returncode or output.get("errors"):
+        raise RuntimeError(f"Semgrep scan incomplete (exit {completed.returncode}, {len(output.get('errors', []))} errors)")
+    return output["results"]
 
 
 def site_of(result: dict) -> str:
@@ -267,6 +284,7 @@ def benchmark() -> Report:
         merged = detail.setdefault(site, {})
         merged.update(captured)
 
+    report.unexpected = sorted(set(detected) - EXPECTED.keys())
     for site, expected_algorithm in EXPECTED.items():
         found = detected.get(site, set())
         if any(expected_algorithm.startswith(a) or a.startswith(expected_algorithm)
@@ -281,7 +299,7 @@ def benchmark() -> Report:
     for site, expected_size in EXPECTED_KEY_SIZES.items():
         captured = detail.get(site, {})
         raw = captured.get("key_size") or captured.get("transformation", "")
-        if str(expected_size) not in str(raw):
+        if str(expected_size) not in re.findall(r"\d+", str(raw)):
             report.missing_key_sizes.append(f"{site} (expected {expected_size})")
 
     for site, expected_mode in EXPECTED_MODES.items():

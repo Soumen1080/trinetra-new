@@ -143,10 +143,14 @@
 {# ── Coverage ────────────────────────────────────────────── #}
 <h2>Scan Coverage</h2>
 <p>
-    {{ coverage.files_scanned }} of {{ coverage.files_discovered }} files scanned
-    ({{ coverage.coverage_pct }}%).
+    {% if coverage.files_discovered is none or coverage.files_scanned is none %}
+    File coverage was not measured.
+    {% else %}
+    {{ coverage.files_scanned }} of {{ coverage.files_discovered }} files scanned.
+    {% endif %}
     {% if coverage.gaps %}
     {{ coverage.gaps | length }} coverage gap{{ "s" if coverage.gaps | length > 1 else "" }} recorded.
+    {% for gap in coverage.gaps %}{{ gap.reason }} ({{ gap.count }}) {% endfor %}
     {% endif %}
 </p>
 

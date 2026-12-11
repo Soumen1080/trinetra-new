@@ -20,9 +20,10 @@ export function ScansPage() {
   const [formOpen, setFormOpen] = useState(false);
 
   const capabilities = useQuery({
-    queryKey: ["scan-capabilities"],
+    queryKey: ["scan-capabilities", project?.id],
     queryFn: api.capabilities,
     enabled: formOpen,
+    refetchInterval: 10000,
   });
   const scans = useQuery({
     queryKey: ["scans", project?.id],
@@ -62,7 +63,9 @@ export function ScansPage() {
     >
       {formOpen && (
         <ScanForm
-          capabilities={capabilities.data?.targets ?? []}
+          capabilities={capabilities.isError ? [] : capabilities.data?.targets ?? []}
+          healthMessage={capabilities.isError ? 'Worker readiness could not be loaded.' : capabilities.isPending ? 'Checking scanner readiness…' : ''}
+          refresh={() => void capabilities.refetch()}
           pending={create.isPending}
           error={create.error}
           close={() => setFormOpen(false)}
@@ -108,24 +111,30 @@ export function ScansPage() {
 // ─── Scan wizard (§9.5a — launchable by filling one field) ───────────────────
 
 interface ScanFormProps {
-  capabilities: Array<{ kind: string; scanner: string }>;
+  capabilities: Array<{ kind: string; scanner: string; available: boolean; reason?: string | null; engines: string[]; approved_targets?: string[] }>;
+  healthMessage: string;
+  refresh: () => void;
   pending: boolean;
   error: unknown;
   close: () => void;
   submit: (value: Record<string, unknown>) => void;
 }
 
-function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps) {
-  const [kind, setKind] = useState(capabilities[0]?.kind ?? "git_repository");
-  const scanner = capabilities.find((item) => item.kind === kind)?.scanner ?? "source";
+function ScanForm({ capabilities, healthMessage, refresh, pending, error, close, submit }: ScanFormProps) {
+  const [choice, setKind] = useState("");
+  const ready = capabilities.filter((item) => item.available);
+  const selected = ready.find((item) => item.kind === choice) ?? ready[0];
+  const kind = selected?.kind ?? "";
+  const scanner = selected?.scanner;
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!selected || pending) return;
     const form = new FormData(event.currentTarget);
     submit({
       target_kind: kind,
       target_identifier: String(form.get("target_identifier")),
-      target_reference: String(form.get("target_reference")) || null,
+      target_reference: kind === "git_repository" ? String(form.get("target_reference") ?? "") || null : null,
       display_name: String(form.get("display_name")) || null,
       scanners: [scanner],
     });
@@ -154,10 +163,8 @@ function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps
         <label>
           Target type
           <select value={kind} onChange={(event) => setKind(event.target.value)}>
-            {(capabilities.length
-              ? capabilities
-              : [{ kind: "git_repository", scanner: "source" }]
-            ).map((item) => (
+            {!selected && <option value="">No ready scanner</option>}
+            {ready.map((item) => (
               <option key={item.kind} value={item.kind}>
                 {titleCase(item.kind)}
               </option>
@@ -165,6 +172,14 @@ function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps
           </select>
         </label>
 
+        <div aria-live="polite">
+          {healthMessage && <p>{healthMessage}</p>}
+          {capabilities.filter((item) => !item.available).map(item =>
+            <p key={item.kind}>{titleCase(item.kind)} — {item.reason}</p>)}
+          {selected && <p>Available engines: {selected.engines.join(", ")}</p>}
+          {kind === "network_endpoint" && <p>Approved targets: {selected?.approved_targets?.join(", ")}</p>}
+          <button type="button" onClick={refresh}>Refresh availability</button>
+        </div>
         {/* §4.11d — one required field; sane defaults on everything else */}
         <label>
           Target address <span className="required-mark">*</span>
@@ -182,13 +197,13 @@ function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps
           />
         </label>
 
-        <label>
+        {kind === "git_repository" && <label>
           Reference <span className="field-optional">(optional)</span>
           <input
             name="target_reference"
-            placeholder={kind === "git_repository" ? "main, v1.2.3, or commit SHA" : "tag or digest"}
+            placeholder="main, tag, or commit SHA"
           />
-        </label>
+        </label>}
 
         <label>
           Display name <span className="field-optional">(optional)</span>
@@ -196,7 +211,7 @@ function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps
         </label>
 
         <p className="help">
-          Scanner: <b>{titleCase(scanner)}</b>. Partial results stream into the Explorer while the
+          Scanner: <b>{scanner ? titleCase(scanner) : "Unavailable"}</b>. Partial results stream into the Explorer while the
           scan runs — you do not need to wait for it to finish.
         </p>
 
@@ -210,7 +225,7 @@ function ScanForm({ capabilities, pending, error, close, submit }: ScanFormProps
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button id="scan-launch-submit" className="primary" disabled={pending}>
+          <button id="scan-launch-submit" className="primary" disabled={pending || !selected}>
             {pending ? "Queueing…" : "Launch scan"}
           </button>
         </footer>

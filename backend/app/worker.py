@@ -7,8 +7,13 @@ scan id; target credentials and scanner secrets stay in their private services.
 from __future__ import annotations
 
 import os
+import logging
+import threading
 
 from celery import Celery
+from celery.signals import worker_ready, worker_shutdown
+from redis import RedisError
+from app.services.scanner_registry import publish_readiness
 
 from app.api.database import make_engine, make_session_factory
 from app.services.scan_orchestrator import execute_scan
@@ -26,6 +31,27 @@ celery_app.conf.update(
     task_time_limit=int(os.getenv("TRINETRA_TASK_TIME_LIMIT", "3600")),
     task_soft_time_limit=int(os.getenv("TRINETRA_TASK_SOFT_TIME_LIMIT", "3300")),
 )
+
+
+_stop = threading.Event()
+
+
+@worker_ready.connect
+def start_readiness(**kwargs):
+    _stop.clear()
+    def refresh():
+        while not _stop.is_set():
+            try:
+                publish_readiness()
+            except (OSError, RedisError):
+                logging.getLogger(__name__).warning("Could not publish scanner readiness")
+            _stop.wait(10)
+    threading.Thread(target=refresh, name="scanner-readiness", daemon=True).start()
+
+
+@worker_shutdown.connect
+def stop_readiness(**kwargs):
+    _stop.set()
 
 
 @celery_app.task(name="trinetra.execute_scan", bind=True, acks_late=True)

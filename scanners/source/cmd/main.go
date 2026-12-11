@@ -64,18 +64,21 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var ready []string
 	for _, e := range registry.Engines() {
 		if err := e.Available(ctx); err != nil {
 			logger.Warn("detection engine unavailable",
 				"engine", e.Name(), "languages", e.Languages(), "reason", err.Error())
 			continue
 		}
+		ready = append(ready, e.Name())
 		logger.Info("detection engine ready",
 			"engine", e.Name(), "version", e.Tool().Version, "languages", e.Languages())
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
 		Token:          token,
+		ReadyEngines:   ready,
 		ScannerName:    "source",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

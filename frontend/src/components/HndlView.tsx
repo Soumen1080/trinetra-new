@@ -42,10 +42,10 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
           <p><strong>How to read this view:</strong></p>
           <p><strong>HNDL</strong> (Harvest Now, Decrypt Later) is an attack where an adversary records encrypted traffic today and decrypts it when a quantum computer arrives.</p>
           <p>This list shows systems at highest HNDL risk: they protect <strong>long-lived sensitive data</strong> using classical key exchange (RSA, ECDH, DH) that will be broken by Shor's algorithm on a CRQC.</p>
-          <p>Sort order = urgency: systems whose Mosca deadline arrives soonest are first. The "act this quarter" label means migration should have started already.</p>
+          <p>Entries require evidence of key establishment and confidentiality context.</p>
         </div>
       }
-      note="Sorted by Mosca urgency. These systems protect long-lived data with classical KEX."
+      note="Ordered by data sensitivity, confidentiality lifetime and exposure."
       dataTable={dataTable}
       loading={loading}
       height="auto"
@@ -83,9 +83,5 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
 }
 
 function buildHndlSummary(item: Artefact): string {
-  const algo = item.algorithm ?? "this algorithm";
-  return (
-    item.recommendation ||
-    `${algo} is vulnerable to Shor's algorithm and is being used to protect data. An adversary recording this traffic today could decrypt it when a cryptographically-relevant quantum computer arrives. This is an immediate migration priority.`
-  );
+  return `The inventory links ${item.algorithm ?? item.name} to quantum-vulnerable key establishment protecting data with a recorded confidentiality lifetime. Review the finding and its application context.`;
 }

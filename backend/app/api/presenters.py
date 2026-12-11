@@ -11,6 +11,7 @@ from app.schemas.scan import CoverageStats, ScanError, ScanResult, ScanTarget, T
 
 def scan_response(row: tables.Scan, *, artefact_count: int | None = None) -> ScanResponse:
     return ScanResponse(
+        coverage=CoverageStats.model_validate(row.coverage_json) if row.coverage_json else None,
         id=row.id,
         project_id=row.project_id,
         target_kind=ScanTargetKind(row.target_kind),

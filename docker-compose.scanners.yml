@@ -1,0 +1,46 @@
+# Start with -f docker-compose.yml -f docker-compose.scanners.yml and selected profiles.
+x-scanner: &scanner
+  restart: unless-stopped
+  environment: &env
+    TRINETRA_SCANNER_TOKEN: ${TRINETRA_SCANNER_TOKEN:?Supply a private scanner token}
+  volumes:
+    - trinetra-artifacts:/artifact-store
+    - trinetra-workdir:/scan-workdir:ro
+services:
+  scanner-container:
+    <<: *scanner
+    profiles: [container]
+    build: {context: ., dockerfile: scanners/Dockerfile, target: container, args: {SCANNER: container}}
+  scanner-binary:
+    <<: *scanner
+    profiles: [binary]
+    build: {context: ., dockerfile: scanners/Dockerfile, target: runtime, args: {SCANNER: binary}}
+  scanner-network:
+    <<: *scanner
+    profiles: [network]
+    build: {context: ., dockerfile: scanners/Dockerfile, target: runtime, args: {SCANNER: egress}}
+    volumes: [trinetra-artifacts:/artifact-store]
+    environment:
+      <<: *env
+      TRINETRA_NETWORK_TARGETS: ${TRINETRA_NETWORK_TARGETS:-}
+  scanner-cloudhsm:
+    <<: *scanner
+    profiles: [cloudhsm]
+    build: {context: ., dockerfile: scanners/Dockerfile, target: runtime, args: {SCANNER: cloudhsm}}
+    environment:
+      <<: *env
+      TRINETRA_PKCS11_EXPORT: ${TRINETRA_PKCS11_EXPORT:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      TRINETRA_AZURE_VAULT_URL: ${TRINETRA_AZURE_VAULT_URL:-}
+      TRINETRA_AZURE_TOKEN: ${TRINETRA_AZURE_TOKEN:-}
+      TRINETRA_GCP_PROJECT: ${TRINETRA_GCP_PROJECT:-}
+      TRINETRA_GCP_TOKEN: ${TRINETRA_GCP_TOKEN:-}
+    volumes:
+      - trinetra-artifacts:/artifact-store
+      - type: bind
+        source: ${TRINETRA_HSM_INVENTORY_DIR:-./tests/fixtures/hsm}
+        target: /inventory
+        read_only: true

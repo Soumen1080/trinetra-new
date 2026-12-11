@@ -69,16 +69,17 @@ class CoverageGap(TrinetraModel):
 class CoverageStats(TrinetraModel):
     """How much of the target was actually inspected."""
 
-    files_discovered: int = Field(default=0, ge=0)
-    files_scanned: int = Field(default=0, ge=0)
-    files_skipped: int = Field(default=0, ge=0)
-    bytes_scanned: int = Field(default=0, ge=0)
+    files_discovered: int | None = Field(default=None, ge=0)
+    files_scanned: int | None = Field(default=None, ge=0)
+    files_skipped: int | None = Field(default=None, ge=0)
+    bytes_scanned: int | None = Field(default=None, ge=0)
+    skipped_components: int = Field(default=0, ge=0)
     languages_detected: list[str] = Field(default_factory=list)
     gaps: list[CoverageGap] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _scanned_within_discovered(self) -> Self:
-        if self.files_scanned > self.files_discovered:
+        if self.files_scanned is not None and self.files_discovered is not None and self.files_scanned > self.files_discovered:
             raise ValueError("files_scanned exceeds files_discovered")
         return self
 
@@ -89,7 +90,7 @@ class CoverageStats(TrinetraModel):
         ``None`` when nothing was discovered: 0/0 is not 100% coverage, and
         rendering it as such would claim a complete inventory of nothing.
         """
-        if self.files_discovered == 0:
+        if not self.files_discovered or self.files_scanned is None:
             return None
         return self.files_scanned / self.files_discovered
 
@@ -103,7 +104,7 @@ class CoverageStats(TrinetraModel):
         """
         if self.gaps or self.files_skipped:
             return False
-        return self.files_scanned == self.files_discovered
+        return self.files_scanned is not None and self.files_scanned == self.files_discovered
 
 
 class ScanError(TrinetraModel):

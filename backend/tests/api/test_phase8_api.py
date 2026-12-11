@@ -60,6 +60,7 @@ def _client(
         engine=engine,
         session_factory=factory,
         scan_dispatcher=dispatcher,
+        scanner_readiness=lambda: [{"kind": "git_repository", "scanner": "source", "available": True}],
         initialise_schema=False,
         report_store=tmp_path / "reports",
     )

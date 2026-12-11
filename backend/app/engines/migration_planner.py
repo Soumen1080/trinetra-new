@@ -75,6 +75,32 @@ def _waves(
     return prerequisites
 
 
+def dependency_waves(prerequisite_ids: dict[str, set[str]]) -> dict[str, int]:
+    wave_by_artefact: dict[str, int] = {}
+    visiting: set[str] = set()
+
+    def wave_for(artefact_id: str) -> int:
+        known = wave_by_artefact.get(artefact_id)
+        if known is not None:
+            return known
+        if artefact_id in visiting:
+            raise ValueError("dependency cycle requires manual migration sequencing")
+        visiting.add(artefact_id)
+        prerequisite_waves = [
+            wave_for(prerequisite_id)
+            for prerequisite_id in prerequisite_ids[artefact_id]
+        ]
+        visiting.remove(artefact_id)
+        result = 1 + max(prerequisite_waves, default=0)
+        wave_by_artefact[artefact_id] = result
+        return result
+
+    for artefact_id in prerequisite_ids:
+        wave_for(artefact_id)
+
+    return wave_by_artefact
+
+
 def plan_migration_waves(
     candidates: Iterable[MigrationCandidate],
     dependencies: Iterable[DependencyEdge] = (),
@@ -98,27 +124,7 @@ def plan_migration_waves(
             raise ValueError("migration planning accepts actionable recommendations only")
 
     prerequisite_ids = _waves(candidate_by_artefact, dependencies)
-    wave_by_artefact: dict[str, int] = {}
-    visiting: set[str] = set()
-
-    def wave_for(artefact_id: str) -> int:
-        known = wave_by_artefact.get(artefact_id)
-        if known is not None:
-            return known
-        if artefact_id in visiting:
-            raise ValueError("dependency cycle requires manual migration sequencing")
-        visiting.add(artefact_id)
-        prerequisite_waves = [
-            wave_for(prerequisite_id)
-            for prerequisite_id in prerequisite_ids[artefact_id]
-        ]
-        visiting.remove(artefact_id)
-        result = 1 + max(prerequisite_waves, default=0)
-        wave_by_artefact[artefact_id] = result
-        return result
-
-    for artefact_id in candidate_by_artefact:
-        wave_for(artefact_id)
+    wave_by_artefact = dependency_waves(prerequisite_ids)
 
     items: list[MigrationPlanItem] = []
     for artefact_id, candidate in candidate_by_artefact.items():

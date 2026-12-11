@@ -175,13 +175,11 @@ func (e *PresidioEngine) analyzeFile(ctx context.Context, filePath, root string)
 	// Create one finding per entity type found in the file
 	for entityType, count := range entityCounts {
 		findings = append(findings, cbom.Finding{
-			AssetType: cbom.AssetData, // Custom type for data-at-risk
+			AssetType: cbom.AssetRelatedMaterial, // Custom type for data-at-risk
 			Name:      fmt.Sprintf("PII-%s", entityType),
-			Location:  relPath,
+			Location: cbom.Location{Path: relPath},
 			Snippet:   fmt.Sprintf("%d instance(s) of %s detected", count, entityType),
-			Note: fmt.Sprintf(
-				"Sensitive data detected by NER: %s. This data would be at risk if encryption protecting this file is compromised.",
-				entityType),
+			DataCategory: entityType,
 			Confidence: confidenceFromScore(averageScore(entities, entityType)),
 		})
 	}

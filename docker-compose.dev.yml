@@ -1,0 +1,9 @@
+services:
+  backend:
+    environment:
+      TRINETRA_ENV: development
+    volumes:
+      - ./backend/app:/app/app:ro
+  worker:
+    volumes:
+      - ./backend/app:/app/app:ro

@@ -75,6 +75,7 @@ def _client(
             type="algorithm",
             name="RSA-2048",
             algorithm="RSA",
+            purpose=["key_encapsulation"],
             key_size_bits=2048,
             quantum_vulnerability=QuantumVulnerability.SHOR_BROKEN.value,
             discovered_by="source",
@@ -171,7 +172,8 @@ def test_mosca_timeline_returns_computed_data(tmp_path: Path) -> None:
     item = next(d for d in data if d["application_id"] == "app-1")
     assert item["application_name"] == "Payment Gateway"
     assert item["x_years"] == 7
-    assert item["z_years"] == 2.0
+    assert item["y_years"] == 2.0
+    assert item["z_years"] is None
     assert item["at_risk_count"] == 1
 
 

@@ -3,6 +3,9 @@ node_modules
 dist
 **/dist
 .git
+.env
+.env.*
+.go-cache
 .pytest_cache
 .ruff_cache
 .test-tmp*

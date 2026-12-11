@@ -174,6 +174,7 @@ class Scan(Base, TimestampMixin):
     """One target run. Re-scanning inserts a new row; nothing is overwritten."""
 
     __tablename__ = "scans"
+    application_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("applications.id", ondelete="SET NULL"))
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     project_id: Mapped[str | None] = mapped_column(
@@ -233,6 +234,7 @@ class Artefact(Base, TimestampMixin):
     """One cryptographic asset found by one scan."""
 
     __tablename__ = "artefacts"
+    inventory_key: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     scan_id: Mapped[str] = mapped_column(
@@ -487,6 +489,14 @@ class RiskAssessment(Base):
             name="unscored_has_no_priority",
         ),
     )
+
+
+class MigrationWork(Base):
+    __tablename__ = "migration_work"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    inventory_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    details: Mapped[dict] = mapped_column(JSONColumn, nullable=False)
 
 
 class Recommendation(Base, TimestampMixin):

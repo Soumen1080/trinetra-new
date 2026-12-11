@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
+ "os"
+ "strings"
 	"time"
 
 	"github.com/trinetra/cbom-go/artifactstore"
@@ -24,20 +26,15 @@ func NewScanner(registry *Registry, store *artifactstore.Store) *Scanner {
 // Scan implements the scannerapi.ScanFunc contract.
 func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scannerapi.ScanResponse, error) {
 	// The endpoint is passed in the TargetRef field
-	endpoint := req.TargetRef
-	if endpoint == "" {
-		return scannerapi.ScanResponse{}, fmt.Errorf("target_ref must specify an endpoint (e.g., example.com:443)")
-	}
-
-	// Check if this exact scan already exists
-	existing, err := s.store.Get(req.ScanID)
-	if err == nil {
-		return scannerapi.ScanResponse{
-			ScanID:   req.ScanID,
-			Status:   "completed",
-			Location: existing,
-		}, nil
-	}
+	endpoint := req.TargetReference
+    allowed := false
+    for _, target := range strings.Split(os.Getenv("TRINETRA_NETWORK_TARGETS"), ",") {
+        if strings.TrimSpace(target)==endpoint && endpoint!="" { allowed=true; break }
+    }
+    if !allowed { return scannerapi.ScanResponse{}, fmt.Errorf("endpoint outside approved scope") }
+    if s.store.Exists(req.ScanID) {
+        return scannerapi.ScanResponse{ArtifactReference:s.store.Reference(req.ScanID), FindingCount:-1}, nil
+    }
 
 	// Run the engines
 	result, tools, err := s.registry.RunAll(ctx, endpoint)
@@ -48,13 +45,7 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	// Build the CBOM
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
 		ScanID:       req.ScanID,
-		TargetRef:    endpoint,
-		Timestamp:    time.Now().UTC(),
-		Tools:        tools,
-		Gaps:         convertGaps(result.Gaps),
-		ScannerName:  "egress",
-		ScannerVer:   ScannerVersion,
-		FilesScanned: 0, // Not file-based
+		TargetName:endpoint, Timestamp:time.Now().UTC().Format(time.RFC3339), Tools:tools, Gaps:result.Gaps,
 	})
 
 	// Validate before storing
@@ -63,29 +54,8 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	}
 
 	// Store it
-	location, err := s.store.Put(req.ScanID, doc)
-	if err != nil {
-		return scannerapi.ScanResponse{}, fmt.Errorf("store: %w", err)
-	}
-
-	return scannerapi.ScanResponse{
-		ScanID:   req.ScanID,
-		Status:   "completed",
-		Location: location,
-		Findings: len(result.Findings),
-		Gaps:     len(result.Gaps),
-	}, nil
-}
-
-func convertGaps(gaps []Gap) []cbom.Gap {
-	out := make([]cbom.Gap, len(gaps))
-	for i, g := range gaps {
-		out[i] = cbom.Gap{
-			Path:   g.Endpoint,
-			Kind:   g.Kind,
-			Reason: g.Reason,
-			Count:  g.Count,
-		}
-	}
-	return out
+	data, err := cbom.Marshal(doc)
+    if err != nil { return scannerapi.ScanResponse{},err }
+    if _, err := s.store.WriteCBOM(req.ScanID,data); err != nil { return scannerapi.ScanResponse{},err }
+    return scannerapi.ScanResponse{ArtifactReference:s.store.Reference(req.ScanID), FindingCount:len(doc.Components)},nil
 }

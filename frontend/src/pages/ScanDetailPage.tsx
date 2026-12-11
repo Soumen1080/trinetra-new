@@ -165,10 +165,12 @@ export function ScanDetailPage() {
       )}
 
       {/* §4.6d / §9.6g — coverage-gap banner */}
-      {current.status === "partial" && (
+      {current.coverage && (
         <section className="coverage-banner" role="status">
-          ⚠ This scan completed with partial coverage. Some artefacts may be missing. Review the
-          scan errors above before treating this inventory as complete.
+          <h2>Scanner coverage</h2>
+          <p>Files inspected: {current.coverage.files_scanned ?? "Unmeasured"}.
+            {current.artefact_count === 0 && " No cryptographic assets were observed in this scan."}</p>
+          {current.coverage.gaps?.map((gap, i) => <p key={i}>{gap.path && <code>{gap.path} </code>}{gap.reason} ({gap.count})</p>)}
         </section>
       )}
 

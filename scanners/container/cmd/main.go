@@ -77,18 +77,21 @@ func run() error {
 
 	// Report engine availability at startup so an operator learns about a
 	// missing engine now rather than from a thin inventory later.
+	var ready []string
 	for _, e := range registry.Engines() {
 		if err := e.Available(ctx); err != nil {
 			logger.Warn("detection engine unavailable",
 				"engine", e.Name(), "detects", e.Detects(), "reason", err.Error())
 			continue
 		}
+		ready = append(ready, e.Name())
 		logger.Info("detection engine ready",
 			"engine", e.Name(), "version", e.Tool().Version, "detects", e.Detects())
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
 		Token:          token,
+		ReadyEngines:   ready,
 		ScannerName:    "container",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

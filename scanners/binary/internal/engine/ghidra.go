@@ -186,27 +186,27 @@ func (e *GhidraEngine) convertGhidraFinding(gf ghidraFinding, binaryPath string)
 	switch gf.Type {
 	case "constant":
 		return &cbom.Finding{
-			AssetType:  cbom.AssetImplementation,
+			AssetType:  cbom.AssetAlgorithm,
 			Primitive:  determinePrimitive(gf.Algorithm),
 			Name:       fmt.Sprintf("%s constant", gf.Algorithm),
 			Algorithm:  gf.Algorithm,
-			KeySize:    intPtrIfNonZero(gf.KeySize),
-			Location:   location,
+			KeySizeBits:    intPtrIfNonZero(gf.KeySize),
+			Location: cbom.Location{Path: location},
 			Snippet:    truncateHex(gf.Value),
-			Note:       fmt.Sprintf("Ghidra detected %s: %s", gf.Type, gf.Note),
+
 			Confidence: cbom.ConfidenceMedium, // Constants are indicators, not proof
 		}
 
 	case "api_call":
 		return &cbom.Finding{
-			AssetType:  cbom.AssetCall,
+			AssetType:  cbom.AssetAlgorithm,
 			Primitive:  determinePrimitive(gf.Algorithm),
 			Name:       gf.Value, // Function name
 			Algorithm:  gf.Algorithm,
-			KeySize:    intPtrIfNonZero(gf.KeySize),
-			Location:   location,
+			KeySizeBits:    intPtrIfNonZero(gf.KeySize),
+			Location: cbom.Location{Path: location},
 			Snippet:    fmt.Sprintf("call to %s", gf.Value),
-			Note:       fmt.Sprintf("Crypto API call detected: %s", gf.Note),
+
 			Confidence: cbom.ConfidenceHigh,
 		}
 
@@ -215,9 +215,9 @@ func (e *GhidraEngine) convertGhidraFinding(gf ghidraFinding, binaryPath string)
 		return &cbom.Finding{
 			AssetType:  cbom.AssetLibrary,
 			Name:       gf.Value, // Library name
-			Location:   binaryPath,
+			Location: cbom.Location{Path: filepath.Base(binaryPath)},
 			Snippet:    fmt.Sprintf("linked: %s", gf.Value),
-			Note:       "Crypto library dependency",
+
 			Confidence: cbom.ConfidenceHigh,
 			// Libraries never carry an algorithm (invariant)
 		}
@@ -235,7 +235,7 @@ func determinePrimitive(algorithm string) cbom.Primitive {
 	case strings.Contains(algo, "SHA"), strings.Contains(algo, "MD5"), strings.Contains(algo, "BLAKE"):
 		return cbom.PrimitiveHash
 	case strings.Contains(algo, "RSA"), strings.Contains(algo, "ECDSA"), strings.Contains(algo, "ED25519"):
-		return cbom.PrimitiveAsymmetric
+		return cbom.PrimitiveOther
 	case strings.Contains(algo, "HMAC"):
 		return cbom.PrimitiveMAC
 	default:

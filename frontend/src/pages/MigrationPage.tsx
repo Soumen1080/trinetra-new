@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
 import { Page } from "../components/Page";
-import { MigrationPlanner } from "../components/MigrationPlanner";
+import { ProjectMigrationPlan } from "../components/ProjectMigrationPlan";
 import { RecommendationWorkspace } from "../components/RecommendationWorkspace";
 import { WhatIfSimulator } from "../components/WhatIfSimulator";
 import { ComplianceDashboard } from "../components/ComplianceDashboard";
@@ -69,11 +69,11 @@ export function MigrationPage() {
 
       {/* Tab Content */}
       <div className="vis-tab-content">
-        {currentTab === "planner" && <MigrationPlanner />}
+        {currentTab === "planner" && <ProjectMigrationPlan key={project?.id} />}
 
         {currentTab === "recommendations" && <RecommendationWorkspace />}
 
-        {currentTab === "whatif" && <WhatIfSimulator />}
+        {currentTab === "whatif" && <><p>Illustrative workload simulation. Use an individual finding’s what-if assessment for project evidence.</p><WhatIfSimulator /></>}
 
         {currentTab === "compliance" && (
           <ComplianceDashboard

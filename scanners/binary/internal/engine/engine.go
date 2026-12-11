@@ -40,12 +40,7 @@ type Result struct {
 }
 
 // Gap is something an engine could not inspect.
-type Gap struct {
-	Path   string `json:"path,omitempty"`
-	Kind   string `json:"kind"`
-	Reason string `json:"reason"`
-	Count  int    `json:"count"`
-}
+type Gap = cbom.Gap
 
 // Registry holds the engines a scan will run.
 type Registry struct {

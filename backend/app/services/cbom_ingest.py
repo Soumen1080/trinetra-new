@@ -171,6 +171,12 @@ def ingest_document(
     artefacts: dict[str, CryptoArtefact] = {}
     skipped = 0
     gaps: list[CoverageGap] = []
+    for prop in metadata.get("properties", []):
+        if isinstance(prop, dict) and prop.get("name") == "trinetra:coverage_gap":
+            try:
+                gaps.append(CoverageGap.model_validate_json(prop["value"]))
+            except (KeyError, ValueError, TypeError):
+                gaps.append(CoverageGap(kind="invalid_coverage", reason="Scanner supplied unreadable coverage evidence."))
 
     for index, component in enumerate(document.get("components") or []):
         if not isinstance(component, dict):

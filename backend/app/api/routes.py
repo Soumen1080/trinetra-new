@@ -29,7 +29,9 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse, StreamingResponse, PlainTextResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from app.engines.migration_planner import dependency_waves
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.dependencies import get_db
@@ -41,6 +43,7 @@ from app.api.presenters import (
 )
 from app.api.schemas import (
     ApplicationRequest,
+    MigrationWorkRequest,
     ApplicationResponse,
     ArtefactFacets,
     ArtefactListResponse,
@@ -119,6 +122,7 @@ from app.schemas.mapping import (
 )
 from app.services.risk_assessment import apply_risk_settings_and_rescore
 from app.services.scan_orchestrator import QueueUnavailableError, publish_progress
+from app.services.scanner_registry import cloud_engine
 
 router = APIRouter(prefix="/api")
 Db = Annotated[Session, Depends(get_db)]
@@ -522,19 +526,94 @@ def update_user(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/migration/plan")
+def migration_plan(request: Request, principal: Reader, session: Db):
+    project = _project(request, principal)
+    rows = session.execute(select(tables.Artefact, tables.Scan.target_identifier)
+        .join(tables.Scan).where(tables.Scan.project_id == project.id)
+        .options(selectinload(tables.Artefact.assessments).selectinload(tables.RiskAssessment.recommendation))
+        .order_by(tables.Scan.created_at.desc(), tables.Artefact.id))
+    work = {w.inventory_key: w for w in session.scalars(select(tables.MigrationWork).where(tables.MigrationWork.project_id == project.id))}
+    items = {}
+    seen = set()
+    for art, target in rows:
+        key = art.inventory_key or art.id
+        if key in seen:
+            continue
+        seen.add(key)
+        assessment = art.latest_assessment
+        rec = assessment.recommendation if assessment else None
+        saved = work.get(key)
+        if not saved and (not rec or assessment.priority not in {"p0", "p1"}):
+            continue
+        details = MigrationWorkRequest(target_system=target, replacement=rec.recommended_algorithm or "" if rec else "").model_dump()
+        if saved:
+            details.update(saved.details, version=saved.version)
+        items[art.id] = dict(artefact_id=art.id, name=art.name, purpose=art.purpose or [],
+                             recommendation_id=rec.id if rec else None, priority=assessment.priority if assessment else None,
+                             dependencies=[], **details)
+    deps = {k:set() for k in items}
+    for edge in session.scalars(select(tables.DependencyEdge).join(tables.Scan).where(tables.Scan.project_id == project.id)):
+        if edge.source_id in items and edge.target_id in items:
+            deps[edge.source_id].add(edge.target_id)
+    try:
+        waves = dependency_waves(deps)
+    except ValueError:
+        waves = {}
+    for key, item in items.items():
+        item.update(wave=waves.get(key), dependencies=sorted(deps[key]))
+    return {"items": sorted(items.values(), key=lambda i:(i["wave"] or 0, i["name"])),
+            "manual_sequencing": bool(items and not waves)}
+
+
+@router.put("/migration/plan/{artefact_id}")
+def save_migration_work(artefact_id: str, payload: MigrationWorkRequest, request: Request, principal: Analyst, session: Db):
+    project = _project(request, principal)
+    art = artefact_for_project(session, artefact_id=artefact_id, project_id=project.id)
+    if art is None:
+        raise _not_found("Artefact")
+    key = art.inventory_key or art.id
+    if payload.followup_scan_id:
+        follow = scan_for_project(session, scan_id=payload.followup_scan_id, project_id=project.id)
+        original = session.get(tables.Scan, art.scan_id)
+        if (not follow or follow.status not in {"partial","succeeded"} or follow.target_kind != original.target_kind
+                or follow.target_identifier != original.target_identifier or follow.id == original.id or follow.created_at <= original.created_at):
+            raise HTTPException(422, detail="Select a subsequent completed scan of the same target.")
+    details = payload.model_dump(exclude={"version"})
+    conflict = HTTPException(409, detail="Plan item changed. Refresh before saving.")
+    if payload.version:
+        result = session.execute(update(tables.MigrationWork).where(tables.MigrationWork.project_id == project.id,
+            tables.MigrationWork.inventory_key == key, tables.MigrationWork.version == payload.version)
+            .values(version=payload.version+1, details=details))
+        if result.rowcount != 1:
+            raise conflict
+    else:
+        session.add(tables.MigrationWork(project_id=project.id, inventory_key=key, version=1, details=details))
+    _audit(session, request, principal=principal, project_id=project.id, action="migration.update",
+           resource_type="artefact", resource_id=art.id, details={"status":payload.status})
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise conflict from error
+    return {"version":payload.version+1}
+
+
 @router.get("/scans/capabilities")
-def scan_capabilities(principal: Reader) -> dict[str, list[dict[str, str]]]:
-    del principal
-    return {
-        "targets": [
-            {"kind": "git_repository", "scanner": "source"},
-            {"kind": "local_path", "scanner": "source"},
-            {"kind": "container_image", "scanner": "container"},
-            {"kind": "binary_file", "scanner": "binary"},
-            {"kind": "network_endpoint", "scanner": "network"},
-            {"kind": "cloud_account", "scanner": "cloud_hsm"},
-        ]
-    }
+def scan_capabilities(request: Request, principal: Reader) -> dict[str, Any]:
+    return {"targets": request.app.state.scanner_readiness()}
+
+
+def _require_scanner(request, kind, identifier):
+    row = next((r for r in request.app.state.scanner_readiness() if r["kind"] == kind), None)
+    if not row or not row["available"]:
+        raise HTTPException(503, detail={"code": "SCANNER_UNAVAILABLE",
+                            "message": row["reason"] if row else "Scanner is disabled."})
+    if kind == "cloud_account" and cloud_engine(identifier) not in row["engines"]:
+        raise HTTPException(422, detail={"code": "INVALID_TARGET", "message": "Select a configured cloud provider or HSM export."})
+    if kind == "network_endpoint" and identifier not in row.get("approved_targets", []):
+        raise HTTPException(422, detail={"code": "INVALID_TARGET", "message": "Select an approved endpoint."})
+    return row["scanner"]
 
 
 @router.post("/scans", response_model=ScanResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -584,10 +663,14 @@ def create_scan(
                     },
                 )
             return _scan_with_count(session, existing)
+    selected = _require_scanner(request, payload.target_kind.value, payload.target_identifier)
+    if payload.scanners and {item.value for item in payload.scanners} != {selected}:
+        raise HTTPException(422, detail={"code": "INVALID_REQUEST", "message": "Scanner does not match target."})
     row = tables.Scan(
         id=str(uuid.uuid4()),
         project_id=project.id,
         target_kind=payload.target_kind.value,
+        application_id=payload.application_id,
         target_identifier=payload.target_identifier,
         target_reference=payload.target_reference,
         display_name=payload.display_name,
@@ -712,10 +795,12 @@ def rescan(
     original = scan_for_project(session, scan_id=scan_id, project_id=project.id)
     if original is None:
         raise _not_found("Scan")
+    _require_scanner(request, original.target_kind, original.target_identifier)
     replacement = tables.Scan(
         id=str(uuid.uuid4()),
         project_id=project.id,
         target_kind=original.target_kind,
+        application_id=original.application_id,
         target_identifier=original.target_identifier,
         target_reference=original.target_reference,
         display_name=original.display_name,
@@ -1150,6 +1235,8 @@ def what_if(
         if row.context
         else ArtefactContext(artefact_id=row.id)
     )
+    if payload.y_years is not None:
+        context = context.model_copy(update={"migration_time_years": payload.y_years})
     if payload.x_years is not None:
         context = context.model_copy(update={"data_lifetime_years": payload.x_years})
     assessment = classify_risk(
@@ -2394,55 +2481,20 @@ def get_mosca_timeline(
             app_id = art.application_id or "unassigned"
             at_risk_by_app[app_id] = at_risk_by_app.get(app_id, 0) + 1
 
-    timeline: list[dict[str, Any]] = []
-
+    timeline = []
     for app in apps:
-        x_years = app.data_retention_years if app.data_retention_years is not None else 7
-        z_years = app.migration_time_years if app.migration_time_years is not None else 2.0
-        deadline = int(2035 - round(z_years))
-        timeline.append(
-            {
-                "application_id": app.id,
-                "application_name": app.name,
-                "x_years": x_years,
-                "y_years": 2035,
-                "z_years": z_years,
-                "migration_deadline_year": deadline,
-                "data_classification": app.data_classification or "confidential",
-                "at_risk_count": at_risk_by_app.get(app.id, 0),
-            }
-        )
-
-    if not timeline:
-        total_at_risk = sum(
-            1 for a in artefacts if a.quantum_vulnerability in {"shor_broken", "grover_weakened"}
-        )
-        timeline.append(
-            {
-                "application_id": "proj-default",
-                "application_name": project.name or "Default System",
-                "x_years": 7,
-                "y_years": 2035,
-                "z_years": 2.0,
-                "migration_deadline_year": 2033,
-                "data_classification": "confidential",
-                "at_risk_count": total_at_risk,
-            }
-        )
-    elif "unassigned" in at_risk_by_app and at_risk_by_app["unassigned"] > 0:
-        timeline.append(
-            {
-                "application_id": "unassigned",
-                "application_name": "Unassigned Scanned Findings",
-                "x_years": 5,
-                "y_years": 2035,
-                "z_years": 1.5,
-                "migration_deadline_year": 2033,
-                "data_classification": "internal",
-                "at_risk_count": at_risk_by_app["unassigned"],
-            }
-        )
-
+        assessments = [a.latest_assessment for a in artefacts if a.application_id == app.id and a.latest_assessment]
+        basis = max(assessments, key=lambda a: (a.mosca_is_urgent is True, a.assessed_at, a.id), default=None)
+        timeline.append(dict(
+            application_id=app.id, application_name=app.name,
+            x_years=basis.mosca_x_years if basis and basis.mosca_x_years is not None else app.data_retention_years,
+            y_years=basis.mosca_y_years if basis and basis.mosca_y_years is not None else app.migration_time_years,
+            z_years=basis.mosca_z_years if basis else None,
+            assessment_id=basis.id if basis else None,
+            assessed_at=basis.assessed_at if basis else None,
+            horizon_basis=basis.mosca_z_basis if basis else "unavailable",
+            migration_deadline_year=basis.migration_deadline_year if basis else None,
+            data_classification=app.data_classification, at_risk_count=at_risk_by_app.get(app.id, 0)))
     return timeline
 
 
@@ -2643,6 +2695,7 @@ def get_hndl_artefacts(
     principal: Reader,
     session: Db,
     application_id: str | None = None,
+    needs_context: bool = False,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=500),
 ) -> ArtefactListResponse:
@@ -2670,17 +2723,28 @@ def get_hndl_artefacts(
     if application_id:
         statement = statement.where(tables.Artefact.application_id == application_id)
 
-    rows = _filter_artefacts(
-        list(session.scalars(statement)),
-        asset_type=None,
-        priority=None,
-        application_id=application_id,
-        algorithm=None,
-        quantum_status=None,
-        scanner=None,
-        search=None,
-    )
-    return _artefact_query_response(rows, offset=offset, limit=limit)
+    applications = {a.id: a for a in applications_for_project(session, project_id=project.id)}
+    ranked = []
+    for row in session.scalars(statement):
+        if row.quantum_vulnerability != "shor_broken" or row.type == "library":
+            continue
+        purposes = set(row.purpose or [])
+        exchange = bool(purposes & {"key_encapsulation", "key_agreement"}) or row.primitive in {"kem", "key_agreement"}
+        if not exchange and purposes.intersection({"digital_signature", "verify", "authentication"}):
+            continue
+        app = applications.get(row.application_id)
+        ctx = row.context
+        lifetime = ctx.data_lifetime_years if ctx and ctx.data_lifetime_years is not None else (app.data_retention_years if app else None)
+        classification = ctx.data_classification if ctx and ctx.data_classification != "unknown" else (app.data_classification if app else "unknown")
+        exposure = ctx.exposure if ctx and ctx.exposure != "unknown" else (app.exposure if app else "unknown")
+        missing = not exchange or lifetime is None or classification == "unknown"
+        if missing != needs_context:
+            continue
+        if not missing and (lifetime <= 0 or classification == "public"):
+            continue
+        ranked.append((classification in {"restricted","confidential"}, lifetime or 0, exposure in {"internet","partner"}, row.id, row))
+    ranked.sort(key=lambda entry: entry[:4], reverse=True)
+    return _artefact_query_response([entry[-1] for entry in ranked], offset=offset, limit=limit)
 
 
 @router.get(

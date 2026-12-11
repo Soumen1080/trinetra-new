@@ -68,19 +68,24 @@ func run() error {
 
 	// Startup availability is reported per engine, so a missing credential or
 	// absent HSM export is visible now rather than as a thin inventory later.
-	probe := engine.Target{Provider: "aws", Region: *region}
+	probe := engine.Target{Region: *region}
+	var ready []string
 	for _, e := range registry.Engines() {
-		if err := e.Available(ctx, probe); err != nil {
+		candidate := probe
+		if e.Name() == "gcp-kms" { candidate.Region = "global" }
+		if err := e.Available(ctx, candidate); err != nil {
 			logger.Warn("detection engine unavailable",
 				"engine", e.Name(), "detects", e.Detects(), "reason", err.Error())
 			continue
 		}
+		ready = append(ready, e.Name())
 		logger.Info("detection engine ready",
 			"engine", e.Name(), "detects", e.Detects())
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
 		Token:          token,
+		ReadyEngines:   ready,
 		ScannerName:    "cloudhsm",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

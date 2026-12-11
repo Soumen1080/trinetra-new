@@ -13,7 +13,6 @@ import { HndlView } from "../components/HndlView";
 import { CertLifecycle } from "../components/CertLifecycle";
 import { AlgorithmInventory } from "../components/AlgorithmInventory";
 import type {
-  MoscaTimeline as MoscaTimelineType,
   HeatmapData,
   DependencyGraph as DependencyGraphType,
   Artefact,
@@ -32,15 +31,6 @@ const TABS = [
 type TabId = typeof TABS[number]["id"];
 
 // Fallback demo data to ensure visualisations render gracefully even without backend
-const FALLBACK_TIMELINE: MoscaTimelineType[] = [
-  { application_id: "app-1", application_name: "Payment Gateway Core", x_years: 10, y_years: 2035, z_years: 2.5, migration_deadline_year: 2028, at_risk_count: 14 },
-  { application_id: "app-2", application_name: "Customer Identity & Auth", x_years: 8, y_years: 2035, z_years: 2, migration_deadline_year: 2029, at_risk_count: 18 },
-  { application_id: "app-3", application_name: "Public Edge Ingress (TLS)", x_years: 4, y_years: 2035, z_years: 1, migration_deadline_year: 2032, at_risk_count: 9 },
-  { application_id: "app-4", application_name: "Document Archive & Records", x_years: 15, y_years: 2035, z_years: 3, migration_deadline_year: 2027, at_risk_count: 12 },
-  { application_id: "app-5", application_name: "B2B API Dispatcher", x_years: 6, y_years: 2035, z_years: 1.5, migration_deadline_year: 2031, at_risk_count: 6 },
-  { application_id: "app-6", application_name: "Telemetry Pipeline", x_years: 2, y_years: 2035, z_years: 0.8, migration_deadline_year: 2034, at_risk_count: 4 },
-];
-
 const FALLBACK_HEATMAP: HeatmapData = {
   total: 48,
   cells: [
@@ -106,14 +96,7 @@ export function RiskVisualisationPage() {
   // Queries for the tabs
   const timelineQuery = useQuery({
     queryKey: ["risk", "mosca-timeline", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.mosca_timeline();
-        return res && res.length > 0 ? res : FALLBACK_TIMELINE;
-      } catch {
-        return FALLBACK_TIMELINE;
-      }
-    },
+    queryFn: api.mosca_timeline,
   });
 
   const heatmapQuery = useQuery({
@@ -142,16 +125,7 @@ export function RiskVisualisationPage() {
 
   const hndlQuery = useQuery({
     queryKey: ["risk", "hndl", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.hndl();
-        if (res?.items && res.items.length > 0) return res.items;
-        const fallbackRes = await api.artefacts({ quantum_status: "vulnerable", limit: 30 });
-        return fallbackRes.items;
-      } catch {
-        return [];
-      }
-    },
+    queryFn: async () => (await api.hndl()).items,
   });
 
   const certsQuery = useQuery({
@@ -205,9 +179,10 @@ export function RiskVisualisationPage() {
 
       {/* Tab Content */}
       <div className="vis-tab-content">
-        {currentTab === "timeline" && (
+        {currentTab === "timeline" && timelineQuery.isError && <ErrorState error={timelineQuery.error} retry={() => void timelineQuery.refetch()} />}
+        {currentTab === "timeline" && !timelineQuery.isError && (
           <MoscaTimeline
-            data={timelineQuery.data ?? FALLBACK_TIMELINE}
+            data={timelineQuery.data ?? []}
             loading={timelineQuery.isPending}
           />
         )}
@@ -226,7 +201,8 @@ export function RiskVisualisationPage() {
           />
         )}
 
-        {currentTab === "hndl" && (
+        {currentTab === "hndl" && hndlQuery.isError && <ErrorState error={hndlQuery.error} retry={() => void hndlQuery.refetch()} />}
+        {currentTab === "hndl" && !hndlQuery.isError && (
           <HndlView
             items={hndlQuery.data ?? []}
             loading={hndlQuery.isPending}

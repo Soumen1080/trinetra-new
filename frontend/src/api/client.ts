@@ -11,6 +11,12 @@ export type Project = components["schemas"]["ProjectResponse"];
 export type User = components["schemas"]["UserResponse"];
 export type LoginResult = components["schemas"]["TokenResponse"];
 export type SessionResult = components["schemas"]["SessionResponse"];
+export type WorkDetails = { owner: string; target_system: string; replacement: string;
+  compatibility_test: string; compatibility_result: "untested" | "passed" | "failed" | "fallback";
+  rollback: string; effort: string; evidence: string; followup_scan_id: string;
+  status: "planned" | "in_progress" | "blocked" | "complete"; version: number };
+export type PlanItem = WorkDetails & { artefact_id: string; name: string; priority: string | null;
+  purpose: string[]; dependencies: string[]; wave: number | null };
 
 export class ApiError extends Error {
   constructor(
@@ -103,11 +109,13 @@ export function createApi(context: ApiContext = {}) {
 
     // ── Dashboard ─────────────────────────────────────────────────────────────
     dashboard: () => request<Dashboard>("/dashboard/summary"),
+    migrationPlan: () => request<{items: PlanItem[]; manual_sequencing: boolean}>("/migration/plan"),
+    saveWork: (id: string, details: WorkDetails) => request<{version: number}>(`/migration/plan/${id}`, {method:"PUT", body:details, mutation:true}),
 
     // ── Scans ─────────────────────────────────────────────────────────────────
     scans: (offset = 0, limit = 25) => request<ScanList>(`/scans${query({ offset, limit })}`),
     scan: (scanId: string) => request<Scan>(`/scans/${scanId}`),
-    capabilities: () => request<{ targets: Array<{ kind: string; scanner: string }> }>("/scans/capabilities"),
+    capabilities: () => request<{ targets: Array<{ kind: string; scanner: string; available: boolean; reason: string | null; checked_at: string | null; engines: string[]; approved_targets?: string[] }> }>("/scans/capabilities"),
     createScan: (payload: Record<string, unknown>) =>
       request<Scan>("/scans", { method: "POST", body: payload, mutation: true }),
     cancelScan: (scanId: string) => request<Scan>(`/scans/${scanId}/cancel`, { method: "POST", mutation: true }),

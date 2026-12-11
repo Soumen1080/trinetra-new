@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from urllib.parse import urlsplit
+from app.services.scanner_registry import scanner_endpoint, cloud_engine, network_targets
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -158,139 +160,76 @@ def publish_progress(
     )
 
 
-def scanner_endpoint(target_kind: ScanTargetKind) -> tuple[str, ScannerKind]:
-    """Choose the least-privileged scanner for a target kind."""
-    if target_kind in {ScanTargetKind.GIT_REPOSITORY, ScanTargetKind.LOCAL_PATH}:
-        return os.getenv(
-            "TRINETRA_SOURCE_SCANNER_URL", "http://scanner-source:8080"
-        ), ScannerKind.SOURCE
-    if target_kind is ScanTargetKind.CONTAINER_IMAGE:
-        return os.getenv(
-            "TRINETRA_CONTAINER_SCANNER_URL", "http://scanner-container:8080"
-        ), ScannerKind.CONTAINER
-    if target_kind is ScanTargetKind.BINARY_FILE:
-        return os.getenv(
-            "TRINETRA_BINARY_SCANNER_URL", "http://scanner-binary:8080"
-        ), ScannerKind.BINARY
-    if target_kind is ScanTargetKind.NETWORK_ENDPOINT:
-        return os.getenv(
-            "TRINETRA_NETWORK_SCANNER_URL", "http://scanner-network:8080"
-        ), ScannerKind.NETWORK
-    if target_kind is ScanTargetKind.CLOUD_ACCOUNT:
-        return os.getenv(
-            "TRINETRA_CLOUDHSM_SCANNER_URL", "http://scanner-cloudhsm:8080"
-        ), ScannerKind.CLOUD_HSM
-    raise ValueError("UNSUPPORTED_TARGET_TYPE")
+def _resolve_local_path(raw_path: str) -> Path:
+    setting = os.getenv("TRINETRA_LOCAL_ROOT")
+    relative = Path(raw_path)
+    if not setting or not raw_path or relative.is_absolute() or PureWindowsPath(raw_path).anchor:
+        raise ValueError("Use a path relative to the configured scan input root.")
+    root = Path(setting).resolve(strict=True)
+    path = (root / relative).resolve(strict=True)
+    if not path.is_relative_to(root):
+        raise ValueError("The target is outside the scan input root.")
+    return path
 
 
-def _resolve_local_path(raw_path: str) -> Path | None:
-    """Resolve a local path either directly, via /host-projects, or /scan-workdir."""
-    clean = raw_path.strip()
-    p = Path(clean)
-    if p.exists():
-        return p
-
-    normalized = clean.replace("\\", "/")
-    if "/PROJECTS/" in normalized or "/projects/" in normalized:
-        parts = re.split(r"/PROJECTS/|/projects/", normalized, flags=re.IGNORECASE)
-        if len(parts) > 1:
-            candidate = Path("/host-projects") / parts[1].lstrip("/")
-            if candidate.exists():
-                return candidate
-
-    candidate_basename = Path("/host-projects") / p.name
-    if candidate_basename.exists():
-        return candidate_basename
-
-    input_root = Path(os.getenv("TRINETRA_INPUT_ROOT", "/scan-workdir")).resolve()
-    candidate_input = (input_root / clean.lstrip("/\\")).resolve()
-    if candidate_input.exists():
-        return candidate_input
-
-    return None
+def _copy_directory(src: Path, dest: Path) -> None:
+    def ignored(directory, names):
+        excluded = shutil.ignore_patterns(".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build")(directory, names)
+        for name in set(names) - excluded:
+            entry = Path(directory, name)
+            if entry.is_symlink() or not entry.resolve(strict=True).is_relative_to(src):
+                raise ValueError("The input contains a linked path. Stage a self-contained copy.")
+        return excluded
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=ignored)
 
 
 def prepare_scan_target(scan: tables.Scan) -> str:
-    """Prepare the target for the scanner microservice.
+    kind = ScanTargetKind(scan.target_kind)
+    identifier = scan.target_identifier.strip()
+    if kind == ScanTargetKind.CLOUD_ACCOUNT:
+        if not cloud_engine(identifier):
+            raise ValueError("Select a configured cloud inventory scope.")
+        return identifier
+    if kind == ScanTargetKind.NETWORK_ENDPOINT:
+        if identifier not in network_targets():
+            raise ValueError("Endpoint is outside the approved inventory.")
+        return identifier
+    if kind == ScanTargetKind.CONTAINER_IMAGE:
+        if not re.fullmatch(r"[\w][\w./:@-]*", identifier) or ".." in identifier:
+            raise ValueError("Provide a registry image name with its tag or digest.")
+        return "image:" + identifier
 
-    Returns a target_reference path relative to TRINETRA_INPUT_ROOT.
-    """
-    input_root = Path(os.getenv("TRINETRA_INPUT_ROOT", "/scan-workdir")).resolve()
-    input_root.mkdir(parents=True, exist_ok=True)
-    target_dir = input_root / scan.id
-
-    if scan.target_kind == ScanTargetKind.GIT_REPOSITORY.value:
-        if target_dir.exists():
-            shutil.rmtree(target_dir, ignore_errors=True)
-        target_dir.mkdir(parents=True, exist_ok=True)
-
-        git_url = scan.target_identifier.strip()
-        ref = (scan.target_reference or "").strip()
-
-        # Prevent dubiously-owned repository errors under container runtimes
-        subprocess.run(
-            ["git", "config", "--global", "--add", "safe.directory", "*"],
-            capture_output=True,
-            text=True,
-        )
-
-        cloned = False
-        if ref:
-            # First attempt: shallow clone of the requested branch or tag
-            cmd = ["git", "clone", "--depth", "1", "--branch", ref, git_url, str(target_dir)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-            if proc.returncode == 0:
-                cloned = True
-            else:
-                # Reference might be a commit hash or special ref; fallback to clone and checkout
-                if target_dir.exists():
-                    shutil.rmtree(target_dir, ignore_errors=True)
-                target_dir.mkdir(parents=True, exist_ok=True)
-                cmd = ["git", "clone", "--depth", "50", git_url, str(target_dir)]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-                if proc.returncode == 0:
-                    co = subprocess.run(
-                        ["git", "-C", str(target_dir), "checkout", ref],
-                        capture_output=True,
-                        text=True,
-                    )
-                    if co.returncode == 0:
-                        cloned = True
-
-        if not cloned:
-            if target_dir.exists():
-                shutil.rmtree(target_dir, ignore_errors=True)
-            target_dir.mkdir(parents=True, exist_ok=True)
-            cmd = ["git", "clone", "--depth", "1", git_url, str(target_dir)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-            if proc.returncode != 0:
-                err_msg = proc.stderr.strip() or proc.stdout.strip() or "git clone failed"
-                raise RuntimeError(f"GIT_CLONE_FAILED: {err_msg}")
-
-        return scan.id
-
-    elif scan.target_kind == ScanTargetKind.LOCAL_PATH.value:
-        if target_dir.exists() and any(target_dir.iterdir()):
-            return scan.id
-        src = _resolve_local_path(scan.target_identifier)
-        if src is None:
-            raise RuntimeError(f"TARGET_NOT_FOUND: Local path '{scan.target_identifier}' was not found.")
-
-        target_dir.mkdir(parents=True, exist_ok=True)
+    root = Path(os.getenv("TRINETRA_INPUT_ROOT", "/scan-workdir")).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    dest = root / str(uuid.UUID(scan.id))
+    if dest.is_symlink() or dest.resolve().parent != root:
+        raise ValueError("Invalid staging location.")
+    if kind == ScanTargetKind.GIT_REPOSITORY:
+        url = urlsplit(identifier)
+        if url.scheme != "https" or not url.hostname or url.username or url.password:
+            raise ValueError("Provide an HTTPS repository URL without embedded credentials.")
+        ref = scan.target_reference or "HEAD"
+        if ref.startswith("-") or any(c.isspace() for c in ref):
+            raise ValueError("Invalid Git reference.")
+        dest.mkdir(exist_ok=True)
+        for args in (["init", "--quiet"], ["fetch", "--depth", "1", "--", identifier, ref],
+                     ["checkout", "--detach", "--force", "FETCH_HEAD"]):
+            result = subprocess.run(["git", "-C", str(dest), *args], capture_output=True,
+                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}, timeout=600)
+            if result.returncode:
+                raise RuntimeError("Requested Git repository or revision could not be staged.")
+    else:
+        src = _resolve_local_path(identifier)
+        if dest.is_relative_to(src):
+            raise ValueError("The staging directory must be outside the input tree.")
+        if kind == ScanTargetKind.BINARY_FILE and not src.is_file():
+            raise ValueError("Select a binary file inside the input root.")
         if src.is_file():
-            shutil.copy2(src, target_dir / src.name)
+            dest.mkdir(exist_ok=True)
+            shutil.copy2(src, dest / src.name)
         else:
-            shutil.copytree(
-                src,
-                target_dir,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns(
-                    ".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build"
-                ),
-            )
-        return scan.id
-
-    return scan.target_reference or scan.id
+            _copy_directory(src, dest)
+    return scan.id
 
 
 def _artifact_path(reference: str) -> Path:
@@ -335,7 +274,7 @@ def execute_scan(
                 target_identifier=scan.target_identifier,
                 content_hash=scan.content_hash,
             )
-            if cached is not None and cached.id != scan.id:
+            if cached is not None and cached.id != scan.id and cached.project_id == scan.project_id and cached.application_id == scan.application_id:
                 scan.status = cached.status
                 scan.scanners_run = cached.scanners_run
                 scan.tool_versions = cached.tool_versions
@@ -386,6 +325,8 @@ def execute_scan(
                     pass
 
             endpoint, scanner_kind = scanner_endpoint(ScanTargetKind(scan.target_kind))
+            if gateway is None and not endpoint:
+                raise RuntimeError("SCANNER_UNAVAILABLE")
             publish_progress(
                 session,
                 scan_id=scan.id,
@@ -421,14 +362,8 @@ def execute_scan(
             if not scan.content_hash:
                 scan.content_hash = content_hash or compute_content_hash(document_text)
 
-            existing = int(
-                session.scalar(
-                    select(tables.Artefact)
-                    .where(tables.Artefact.scan_id == scan.id)
-                    .limit(1)
-                ).__bool__()
-            )
-            if not existing:
+            existing = session.scalar(select(tables.Artefact.id).where(tables.Artefact.scan_id == scan.id).limit(1))
+            if existing is None:
                 profiles = None
                 settings = None
                 pqc_profile = None
@@ -440,6 +375,8 @@ def execute_scan(
                     pass
 
                 for artefact in ingested.artefacts:
+                    inventory_key = artefact.artefact_id
+                    artefact.artefact_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{scan.id}/{inventory_key}").hex
                     artefact.scan_id = scan.id
 
                     token = _security_token(artefact.algorithm or artefact.name)
@@ -477,6 +414,8 @@ def execute_scan(
                     else:
                         art_row = artefact_to_row(artefact, scan_id=scan.id)
                         art_row.quantum_vulnerability = effective_vuln.value
+                        art_row.inventory_key = inventory_key
+                        art_row.application_id = scan.application_id
                         session.add(art_row)
                         session.flush()
 
@@ -490,36 +429,15 @@ def execute_scan(
                             if ctx_row is not None:
                                 ctx = context_from_row(ctx_row)
                             else:
-                                ctx = ArtefactContext(
-                                    artefact_id=art_row.id,
-                                    business_criticality=BusinessCriticality.HIGH,
-                                    data_classification=DataClassification.CONFIDENTIAL,
-                                    exposure=ExposureLevel.INTERNAL,
-                                    data_lifetime_years=7,
-                                    migration_time_years=2.0,
-                                    provenance={
-                                        "business_criticality": Provenance(
-                                            tier=ProvenanceTier.ORG_PRESET,
-                                            source_detail="Default organisation preset",
-                                        ),
-                                        "data_classification": Provenance(
-                                            tier=ProvenanceTier.ORG_PRESET,
-                                            source_detail="Default organisation preset",
-                                        ),
-                                        "exposure": Provenance(
-                                            tier=ProvenanceTier.ORG_PRESET,
-                                            source_detail="Default organisation preset",
-                                        ),
-                                        "data_lifetime_years": Provenance(
-                                            tier=ProvenanceTier.ORG_PRESET,
-                                            source_detail="Default organisation preset",
-                                        ),
-                                        "migration_time_years": Provenance(
-                                            tier=ProvenanceTier.ORG_PRESET,
-                                            source_detail="Default organisation preset",
-                                        ),
-                                    },
-                                )
+                                ctx = ArtefactContext(artefact_id=art_row.id, application_id=scan.application_id)
+                                if scan.application_id:
+                                    app = session.get(tables.Application, scan.application_id)
+                                    if app and app.project_id == scan.project_id:
+                                        ctx = ArtefactContext(artefact_id=art_row.id, application_id=app.id,
+                                            business_criticality=app.business_criticality, exposure=app.exposure,
+                                            data_classification=app.data_classification, data_lifetime_years=app.data_retention_years,
+                                            migration_time_years=app.migration_time_years, provenance=app.provenance_json or {})
+                                        session.add(context_to_row(ctx, row_id=str(uuid.uuid4())))
 
                             assessment = classify_risk(
                                 artefact,
@@ -549,10 +467,11 @@ def execute_scan(
             scan.scanners_run = [scanner_kind.value]
             scan.tool_versions = [item.model_dump(mode="json") for item in ingested.tools]
             scan.coverage_json = {
-                "files_discovered": 0,
-                "files_scanned": 0,
-                "files_skipped": ingested.skipped_components,
-                "bytes_scanned": 0,
+                "files_discovered": None,
+                "files_scanned": None,
+                "files_skipped": None,
+                "bytes_scanned": None,
+                "skipped_components": ingested.skipped_components,
                 "languages_detected": [],
                 "gaps": [gap.model_dump(mode="json") for gap in ingested.gaps],
             }

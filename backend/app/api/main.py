@@ -27,6 +27,7 @@ from app.api.security import hash_password
 from app.models import tables
 from app.services.observability import MetricsMiddleware, metrics
 from app.services.scan_orchestrator import CeleryScanDispatcher, ScanDispatcher
+from app.services.scanner_registry import read_readiness
 from app.services.security import RedactingFormatter, SecurityHeadersMiddleware
 
 logger = logging.getLogger(__name__)
@@ -120,6 +121,7 @@ def create_app(
     engine: Engine | None = None,
     session_factory: sessionmaker[Session] | None = None,
     scan_dispatcher: ScanDispatcher | None = None,
+    scanner_readiness: Callable = read_readiness,
     initialise_schema: bool | None = None,
     report_store: str | Path | None = None,
 ) -> FastAPI:
@@ -139,6 +141,17 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if os.getenv("TRINETRA_ENV") == "production":
+            for key in ("TRINETRA_JWT_SECRET", "TRINETRA_SCANNER_TOKEN", "BOOTSTRAP_ADMIN_PASSWORD"):
+                value = os.getenv(key, "")
+                if key == "BOOTSTRAP_ADMIN_PASSWORD" and not value:
+                    continue
+                minimum = 12 if key == "BOOTSTRAP_ADMIN_PASSWORD" else 32
+                if len(value) < minimum or any(marker in value.lower() for marker in (
+                    "changeme", "change-", "change_", "example", "adminpassword",
+                    "replace", "trinetra-internal-scanner-auth", "development",
+                )):
+                    raise RuntimeError(f"Configure a private production value for {key}.")
         # Configure redacting formatter on root logger handlers
         for handler in logging.root.handlers:
             if handler.formatter:
@@ -158,6 +171,7 @@ def create_app(
     )
     app.state.session_factory = session_factory
     app.state.scan_dispatcher = scan_dispatcher or CeleryScanDispatcher()
+    app.state.scanner_readiness = scanner_readiness
     app.state.report_store = str(
         report_store or os.getenv("TRINETRA_REPORT_STORE", "./reports")
     )

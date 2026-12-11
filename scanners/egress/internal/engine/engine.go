@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"fmt"
+ "strings"
 
 	"github.com/trinetra/cbom-go/cbom"
 )
@@ -37,12 +38,7 @@ type Result struct {
 }
 
 // Gap is something an engine could not inspect.
-type Gap struct {
-	Endpoint string `json:"endpoint,omitempty"`
-	Kind     string `json:"kind"`
-	Reason   string `json:"reason"`
-	Count    int    `json:"count"`
-}
+type Gap = cbom.Gap
 
 // Registry holds the engines a scan will run.
 type Registry struct {
@@ -69,6 +65,8 @@ func (r *Registry) RunAll(ctx context.Context, endpoint string) (Result, []cbom.
 	)
 
 	for _, e := range r.engines {
+        address, matches := strings.CutPrefix(endpoint, e.Name()+"://")
+        if !matches {continue}
 		if err := e.Available(ctx); err != nil {
 			merged.Gaps = append(merged.Gaps, Gap{
 				Kind: "engine_unavailable",
@@ -78,12 +76,12 @@ func (r *Registry) RunAll(ctx context.Context, endpoint string) (Result, []cbom.
 			continue
 		}
 
-		res, err := e.Scan(ctx, endpoint)
+		res, err := e.Scan(ctx, address)
 		if err != nil {
 			// One engine failing must not discard what the others found.
 			merged.Gaps = append(merged.Gaps, Gap{
 				Kind:     "engine_failed",
-				Endpoint: endpoint,
+				Path: endpoint,
 				Reason:   fmt.Sprintf("%s failed: %v", e.Name(), err),
 				Count:    1,
 			})

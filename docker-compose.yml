@@ -3,8 +3,6 @@ services:
     image: redis:7-alpine
     container_name: trinetra-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - trinetra-redis-data:/data
     healthcheck:
@@ -20,28 +18,27 @@ services:
     container_name: trinetra-backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - TRINETRA_DATABASE_URL=sqlite:////data/trinetra.db
       - TRINETRA_AUTO_CREATE_SCHEMA=false
-      - TRINETRA_JWT_SECRET=supersecret-change-this-in-production-jwt-token
+      - TRINETRA_JWT_SECRET=${TRINETRA_JWT_SECRET:?Supply a private signing key}
       - BOOTSTRAP_ADMIN_USERNAME=admin
-      - BOOTSTRAP_ADMIN_PASSWORD=adminpassword
-      - TRINETRA_CORS_ORIGINS=http://localhost:3000,http://localhost:5173,http://localhost
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+      - TRINETRA_ENV=${TRINETRA_ENV:-production}
+      - TRINETRA_CORS_ORIGINS=${TRINETRA_CORS_ORIGINS:-http://localhost:3000}
       - TRINETRA_REPORT_STORE=/data/reports
       - TRINETRA_ARTIFACT_STORE=/artifact-store
       - TRINETRA_CELERY_BROKER_URL=redis://redis:6379/0
       - TRINETRA_CELERY_RESULT_BACKEND=redis://redis:6379/0
       - TRINETRA_WORKER_CONCURRENCY=4
-      - TRINETRA_SCANNER_TOKEN=trinetra-internal-scanner-auth-token-secret-32ch
+      - TRINETRA_SCANNER_TOKEN=${TRINETRA_SCANNER_TOKEN:?Supply a private scanner token}
       - TRINETRA_SOURCE_SCANNER_URL=http://scanner-source:8080
       - TRINETRA_INPUT_ROOT=/scan-workdir
     volumes:
       - trinetra-data:/data
       - trinetra-artifacts:/artifact-store
       - trinetra-workdir:/scan-workdir
-      - ./backend/app:/app/app:ro
-      - c:/Users/soume/Desktop/PROJECTS:/host-projects:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -59,14 +56,14 @@ services:
     container_name: trinetra-scanner-source
     restart: unless-stopped
     environment:
-      - TRINETRA_SCANNER_TOKEN=trinetra-internal-scanner-auth-token-secret-32ch
+      - TRINETRA_SCANNER_TOKEN=${TRINETRA_SCANNER_TOKEN:?Supply a private scanner token}
       - TRINETRA_SCANNER_ADDR=:8080
       - TRINETRA_INPUT_ROOT=/scan-workdir
       - TRINETRA_ARTIFACT_STORE=/artifact-store
       - TRINETRA_RULES_ROOT=/rules
     volumes:
       - trinetra-artifacts:/artifact-store
-      - trinetra-workdir:/scan-workdir
+      - trinetra-workdir:/scan-workdir:ro
       - ./rules:/rules:ro
 
   worker:
@@ -84,17 +81,22 @@ services:
       - TRINETRA_CELERY_BROKER_URL=redis://redis:6379/0
       - TRINETRA_CELERY_RESULT_BACKEND=redis://redis:6379/0
       - TRINETRA_WORKER_CONCURRENCY=4
+      - TRINETRA_LOCAL_ROOT=/scan-inputs
+      - TRINETRA_CONTAINER_SCANNER_URL=${TRINETRA_CONTAINER_SCANNER_URL:-}
+      - TRINETRA_CLOUDHSM_SCANNER_URL=${TRINETRA_CLOUDHSM_SCANNER_URL:-}
+      - TRINETRA_BINARY_SCANNER_URL=${TRINETRA_BINARY_SCANNER_URL:-}
+      - TRINETRA_NETWORK_SCANNER_URL=${TRINETRA_NETWORK_SCANNER_URL:-}
+      - TRINETRA_NETWORK_TARGETS=${TRINETRA_NETWORK_TARGETS:-}
       - TRINETRA_TASK_TIME_LIMIT=3600
       - TRINETRA_TASK_SOFT_TIME_LIMIT=3300
-      - TRINETRA_SCANNER_TOKEN=trinetra-internal-scanner-auth-token-secret-32ch
+      - TRINETRA_SCANNER_TOKEN=${TRINETRA_SCANNER_TOKEN:?Supply a private scanner token}
       - TRINETRA_SOURCE_SCANNER_URL=http://scanner-source:8080
       - TRINETRA_INPUT_ROOT=/scan-workdir
     volumes:
       - trinetra-data:/data
       - trinetra-artifacts:/artifact-store
       - trinetra-workdir:/scan-workdir
-      - ./backend/app:/app/app:ro
-      - c:/Users/soume/Desktop/PROJECTS:/host-projects:ro
+      - ${TRINETRA_LOCAL_PROJECTS_DIR:-./tests/fixtures}:/scan-inputs:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -110,7 +112,7 @@ services:
     container_name: trinetra-frontend
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:80"
     depends_on:
       backend:
         condition: service_healthy

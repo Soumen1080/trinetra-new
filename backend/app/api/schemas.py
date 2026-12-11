@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.models.enums import (
     BusinessCriticality,
@@ -19,6 +19,7 @@ from app.models.enums import (
 )
 from app.schemas.common import TrinetraModel
 from app.schemas.context import RetentionEvidence
+from app.schemas.scan import CoverageStats
 
 
 class TokenRequest(TrinetraModel):
@@ -92,6 +93,7 @@ class ScanCreateRequest(TrinetraModel):
 
 
 class ScanResponse(TrinetraModel):
+    coverage: CoverageStats | None = None
     id: str
     project_id: str | None = None
     target_kind: ScanTargetKind
@@ -261,9 +263,33 @@ class ReportResponse(TrinetraModel):
 
 
 class WhatIfRequest(TrinetraModel):
+    y_years: float | None = Field(default=None, ge=0, le=100)
     z_years: float | None = Field(default=None, ge=0, le=100)
     x_years: int | None = Field(default=None, ge=0, le=100)
     scenario: ResourceScenario | None = None
+
+
+class MigrationWorkRequest(TrinetraModel):
+    version: int = Field(default=0, ge=0)
+    owner: str = Field(default="", max_length=255)
+    target_system: str = Field(default="", max_length=512)
+    replacement: str = Field(default="", max_length=255)
+    compatibility_test: str = Field(default="", max_length=2000)
+    compatibility_result: Literal["untested","passed","failed","fallback"] = "untested"
+    evidence: str = Field(default="", max_length=5000)
+    rollback: str = Field(default="", max_length=2000)
+    effort: str = Field(default="", max_length=512)
+    status: Literal["planned","in_progress","blocked","complete"] = "planned"
+    followup_scan_id: str = Field(default="", max_length=64)
+
+    @model_validator(mode="after")
+    def verify_completion(self):
+        if self.compatibility_result != "untested" and not (self.evidence.strip() and self.compatibility_test.strip()):
+            raise ValueError("Record the compatibility test and its evidence.")
+        if self.status == "complete" and (self.compatibility_result != "passed" or
+                not all(v.strip() for v in (self.owner, self.target_system, self.replacement, self.rollback, self.followup_scan_id))):
+            raise ValueError("Completion requires an owner, system, replacement, rollback, passing test and follow-up scan.")
+        return self
 
 
 class DashboardSummary(TrinetraModel):

@@ -49,6 +49,7 @@ func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	registry := engine.NewRegistry(
+		engine.NewImportEngine(),
 		engine.NewGhidraEngine(),
 		engine.NewOSVEngine(),
 		engine.NewPresidioEngine(),
@@ -60,18 +61,20 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var ready []string
 	for _, e := range registry.Engines() {
 		if err := e.Available(ctx); err != nil {
 			logger.Warn("detection engine unavailable",
 				"engine", e.Name(), "reason", err.Error())
 			continue
 		}
+		ready=append(ready,e.Name())
 		logger.Info("detection engine ready",
 			"engine", e.Name(), "version", e.Tool().Version)
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token:          token,
+		Token: token, ReadyEngines:ready,
 		ScannerName:    "binary",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

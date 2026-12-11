@@ -30,20 +30,15 @@ func NewScanner(registry *Registry, store *artifactstore.Store, inputRoot string
 // Scan implements the scannerapi.ScanFunc contract.
 func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scannerapi.ScanResponse, error) {
 	// Resolve and validate the target path
-	resolved, err := targetpath.Resolve(s.inputRoot, req.TargetRef)
+	resolved, err := targetpath.Resolve(s.inputRoot, req.TargetReference)
 	if err != nil {
 		return scannerapi.ScanResponse{}, fmt.Errorf("target path: %w", err)
 	}
 
 	// Check if this exact scan already exists
-	existing, err := s.store.Get(req.ScanID)
-	if err == nil {
-		return scannerapi.ScanResponse{
-			ScanID:   req.ScanID,
-			Status:   "completed",
-			Location: existing,
-		}, nil
-	}
+	if s.store.Exists(req.ScanID) {
+        return scannerapi.ScanResponse{ArtifactReference:s.store.Reference(req.ScanID), FindingCount:-1}, nil
+    }
 
 	// Run the engines
 	result, tools, err := s.registry.RunAll(ctx, resolved)
@@ -54,13 +49,8 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	// Build the CBOM
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
 		ScanID:       req.ScanID,
-		TargetRef:    req.TargetRef,
-		Timestamp:    time.Now().UTC(),
-		Tools:        tools,
-		Gaps:         convertGaps(result.Gaps),
-		ScannerName:  "binary",
-		ScannerVer:   ScannerVersion,
-		FilesScanned: result.FilesScanned,
+		TargetName:req.TargetReference, Timestamp: time.Now().UTC().Format(time.RFC3339),
+        Tools:tools, Gaps:result.Gaps,
 	})
 
 	// Validate before storing
@@ -69,29 +59,8 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	}
 
 	// Store it
-	location, err := s.store.Put(req.ScanID, doc)
-	if err != nil {
-		return scannerapi.ScanResponse{}, fmt.Errorf("store: %w", err)
-	}
-
-	return scannerapi.ScanResponse{
-		ScanID:   req.ScanID,
-		Status:   "completed",
-		Location: location,
-		Findings: len(result.Findings),
-		Gaps:     len(result.Gaps),
-	}, nil
-}
-
-func convertGaps(gaps []Gap) []cbom.Gap {
-	out := make([]cbom.Gap, len(gaps))
-	for i, g := range gaps {
-		out[i] = cbom.Gap{
-			Path:   g.Path,
-			Kind:   g.Kind,
-			Reason: g.Reason,
-			Count:  g.Count,
-		}
-	}
-	return out
+	data, err := cbom.Marshal(doc)
+    if err != nil { return scannerapi.ScanResponse{},err }
+    if _, err := s.store.WriteCBOM(req.ScanID,data); err != nil { return scannerapi.ScanResponse{},err }
+    return scannerapi.ScanResponse{ArtifactReference:s.store.Reference(req.ScanID), FindingCount:len(doc.Components)},nil
 }

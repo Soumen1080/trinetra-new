@@ -24,6 +24,7 @@ type Document struct {
 }
 
 type Metadata struct {
+	Properties []Property `json:"properties,omitempty"`
 	Timestamp string           `json:"timestamp"`
 	Tools     []Tool           `json:"tools"`
 	Component *TargetComponent `json:"component,omitempty"`
@@ -98,6 +99,7 @@ type Property struct {
 // BuildOptions carries the per-scan values that would otherwise make output
 // non-deterministic.
 type BuildOptions struct {
+	Gaps []Gap
 	ScanID     string
 	TargetName string
 	// Timestamp is supplied by the caller rather than read from the clock, so
@@ -105,6 +107,33 @@ type BuildOptions struct {
 	// golden-CBOM diffs meaningful.
 	Timestamp string
 	Tools     []Tool
+}
+
+type Gap struct {
+	Path string `json:"path,omitempty"`
+	Kind string `json:"kind"`
+	Reason string `json:"reason"`
+	Count int `json:"count"`
+}
+
+// Diagnostics from external programs can contain host paths and credentials.
+// Persist a category and engine identifier, never their raw stderr.
+func gapProperties(gaps []Gap) []Property {
+	var properties []Property
+	for _, g := range gaps {
+		engine := strings.Fields(g.Reason)
+		reason := strings.ReplaceAll(g.Kind, "_", " ")
+		if len(engine) > 0 && strings.HasPrefix(g.Kind, "engine_") {
+			reason = engine[0] + ": " + reason
+		}
+		safe := Gap{Kind:g.Kind, Reason:reason, Count:max(1,g.Count)}
+		if g.Path != "" && !strings.ContainsAny(g.Path, ":\\") && !strings.HasPrefix(g.Path, "/") && !strings.Contains(g.Path, "..") {
+			safe.Path = g.Path
+		}
+		b, _ := json.Marshal(safe)
+		properties = append(properties, Property{Name:"trinetra:coverage_gap", Value:string(b)})
+	}
+	return properties
 }
 
 // Build turns findings into a CycloneDX document.
@@ -132,6 +161,7 @@ func Build(findings []Finding, opts BuildOptions) Document {
 		SerialNumber: serialNumberFor(opts.ScanID),
 		Version:      1,
 		Metadata: Metadata{
+			Properties: gapProperties(opts.Gaps),
 			Timestamp: opts.Timestamp,
 			Tools:     opts.Tools,
 			Component: &TargetComponent{Type: "application", Name: opts.TargetName},

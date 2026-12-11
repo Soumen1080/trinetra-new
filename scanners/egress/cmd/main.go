@@ -46,8 +46,8 @@ func run() error {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	registry := engine.NewRegistry(
-		engine.NewTestSSLEngine(),
-		engine.NewSSHEngine(),
+		engine.TLSEngine{},
+		engine.SSHEngine{},
 	)
 
 	scanner := engine.NewScanner(registry, artifactstore.New(*storeRoot))
@@ -67,7 +67,7 @@ func run() error {
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token:          token,
+		Token: token, ReadyEngines:[]string{"tls","ssh"},
 		ScannerName:    "egress",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

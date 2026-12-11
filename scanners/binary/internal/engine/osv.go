@@ -173,9 +173,9 @@ func (e *OSVEngine) convertOSVFinding(result osvResult, vuln osvVulnerability, r
 	return cbom.Finding{
 		AssetType: cbom.AssetLibrary, // The vulnerable component is a library
 		Name:      result.Package.Name,
-		Location:  relPath,
+		Location: cbom.Location{Path: relPath},
 		Snippet:   vuln.ID, // Store CVE ID in snippet
-		Note:      note,
+		Extra: map[string]string{"trinetra:advisory": note},
 		Confidence: cbom.ConfidenceHigh, // OSV data is authoritative
 		// We don't set Algorithm here because this is a CVE, not a crypto usage
 		// The CVE ID is stored in Snippet for later filtering/display
