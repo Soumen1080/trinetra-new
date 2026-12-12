@@ -4,7 +4,9 @@ These measurements describe the checked-in corpus on 12 December 2026. They do n
 
 ## Source rules
 
-Run `python scripts/benchmark_accuracy.py --json --held-out` with Semgrep 1.176.1 on PATH and installed in the same Python environment. The JSON includes hashes for the rules, corpus and held-out files. Semgrep errors, unexpected sites, missed labels, incorrect key lengths and unresolved modes fail the check. Review any ground-truth change alongside the affected files.
+Run `python scripts/benchmark_accuracy.py --json --held-out` with Semgrep 1.189.0 on PATH and installed in the same Python environment. The JSON includes hashes for the rules, corpus and held-out files. Semgrep errors, unexpected sites, missed labels, incorrect key lengths and unresolved modes fail the check. Review any ground-truth change alongside the affected files.
+
+This measures the Semgrep rules alone. The separate Docker check in `scripts/verify_compose.py` requires CBOMkit evidence for Java and a TSX finding alongside the four React components that previously produced partial parsing warnings. The Docker check does not measure combined precision or recall.
 
 | Language | True positive sites | False positive sites | Missed sites | Precision | Recall |
 | --- | ---: | ---: | ---: | ---: | ---: |

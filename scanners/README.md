@@ -50,8 +50,8 @@ source of evidence, never a source of verdicts.**
 
 | Engine | Covers | Status |
 |---|---|---|
-| `SemgrepEngine` | Python, Java, Go, JS/TS, C/C++ — plus the PII→crypto taint analysis | Working |
-| `CBOMkitEngine` | Java, Python, Go (symbol-resolved) | Set `TRINETRA_CBOMKIT_BINARY` |
+| `SemgrepEngine` | Python, Java, Go, JS/TS including React TSX, C/C++ and taint analysis | Bundled in Docker |
+| `CBOMkitEngine` | Java, Python and experimental C# | Bundled in Docker |
 
 **Container scanner:**
 
@@ -111,13 +111,28 @@ An engine whose binary is missing is **skipped and reported as a coverage gap**,
 never silently ignored: a missing engine means a smaller inventory, and the user
 has to be able to see that.
 
-### Why CBOMkit is configuration rather than a hard dependency
+### Source engine coverage
 
-`cbomkit-lib` is a Java **library**, and the rest of CBOMkit is a full-stack
-server (Postgres + Quarkus + Vue) — neither is a scanner binary. The adapter is
-written and tested against recorded CBOMkit output, so it activates by
-configuration wherever a JRE and a CLI entry point exist, and a deployment
-without one still gets a Semgrep inventory with a CBOMkit coverage gap.
+The source image includes [Semgrep 1.189.0](https://github.com/semgrep/semgrep)
+with the JSX ampersand fix and the digest-pinned
+[CBOMkit Action v2.4.0](https://github.com/cbomkit/cbomkit-action/tree/v2.4.0).
+Docker copies only the action and dependency JARs from the release image.
+Java 21 reads the staged checkout locally with a 1 GiB heap limit per scan.
+Each invocation writes a consolidated CBOM in its own temporary directory.
+Trinetra does not build the scanned project. Java symbol resolution can be
+incomplete without compiled classes. Go and TSX rely on Semgrep.
+
+For a native installation, set `TRINETRA_CBOMKIT_JAR` to the action JAR and
+`TRINETRA_CBOMKIT_VERSION` to its release. Keep the adjacent `java/scan`
+directory. An optional `TRINETRA_CBOMKIT_BINARY` takes precedence for a
+custom wrapper accepting the checkout path and emitting CycloneDX JSON on stdout.
+
+After rebuilding with `docker compose up -d --build --wait`, open a previous
+source scan and select **Rescan**. The new run uses the selected Git reference,
+which may have advanced. Check the revision and engine versions under
+**Scanner coverage**. The file count comes from Semgrep. CBOMkit reports
+occurrences, which may overlap those files. A successful run does not establish
+complete coverage. The historical scan retains its original warnings.
 
 ## Running
 

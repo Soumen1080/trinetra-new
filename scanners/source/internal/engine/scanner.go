@@ -11,7 +11,7 @@ import (
 )
 
 // ScannerVersion identifies this service in responses and metadata.
-const ScannerVersion = "0.2.0"
+const ScannerVersion = "0.3.0"
 
 // Scanner ties the engine registry to the artifact store.
 type Scanner struct {
@@ -66,10 +66,13 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 			500, err)
 	}
 
-	// A sum from two engines can count the same file twice.
+	// Semgrep reports inspected paths. CBOMkit occurrences describe matches,
+	// not inspected files, so they must never be added to this count.
 	var files *int
-	if len(tools) == 1 && tools[0].Name == "semgrep-oss" {
-		files = &result.FilesScanned
+	for _, tool := range tools {
+		if tool.Name == "semgrep-oss" {
+			files = &result.FilesScanned
+		}
 	}
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
 		FilesScanned: files,

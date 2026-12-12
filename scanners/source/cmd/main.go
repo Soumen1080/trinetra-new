@@ -48,10 +48,11 @@ func run() error {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
+	kit := engine.NewCBOMkitEngine()
 	registry := engine.NewRegistry(
 		// CBOMkit first: where both engines see the same call site, its
 		// symbol-resolved key size wins the dedup merge over a pattern match.
-		engine.NewCBOMkitEngine(),
+		kit,
 		engine.NewSemgrepEngine([]string{
 			filepath.Join(*rulesRoot, "crypto"),
 			filepath.Join(*rulesRoot, "taint"),
@@ -82,8 +83,7 @@ func run() error {
 		ReadyEngines: ready,
 		CheckEngine: func(name string) bool {
 			if name == "cbomkit" {
-				_, err := exec.LookPath(os.Getenv("TRINETRA_CBOMKIT_BINARY"))
-				return err == nil
+				return kit.Available(ctx) == nil
 			}
 			if _, err := exec.LookPath("semgrep"); err != nil {
 				return false

@@ -1,5 +1,7 @@
 import { Fragment, useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ScanCoverage } from "../components/ScanCoverage";
+import { problem } from "../components/ErrorState";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
@@ -22,7 +24,8 @@ import { titleCase, formatDate } from "../risk";
 export function ScanDetailPage() {
   const { scanId = "" } = useParams();
   const api = useApi();
-  const { project } = useAuth();
+  const { project, user } = useAuth();
+  const navigate = useNavigate();
   const projectId = project?.id;
   const client = useQueryClient();
 
@@ -74,6 +77,13 @@ export function ScanDetailPage() {
     mutationFn: () => api.cancelScan(scanId),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["scan", scanId] }),
   });
+  const rescan = useMutation({
+    mutationFn: () => api.rescan(scanId),
+    onSuccess: next => {
+      void client.invalidateQueries({ queryKey: ["scans", projectId] });
+      navigate(`/scans/${next.id}`);
+    },
+  });
 
   if (scan.isPending)
     return (
@@ -92,7 +102,9 @@ export function ScanDetailPage() {
   const current = scan.data;
   const percent = ["queued","running"].includes(current.status) ? progress.data?.percent ?? 0 : 100;
   const previous = history.data?.items.find(
-    (item) => item.id !== current.id && item.target_identifier === current.target_identifier,
+    (item) => item.created_at < current.created_at && item.target_kind === current.target_kind &&
+      item.target_identifier === current.target_identifier && item.target_reference === current.target_reference &&
+      item.application_id === current.application_id,
   );
   const isActive = ["queued", "running"].includes(current.status);
 
@@ -104,6 +116,11 @@ export function ScanDetailPage() {
       action={
         <div className="page-actions">
           <ExportMenu scanId={current.id} />
+          {!isActive && user && ["admin", "analyst"].includes(user.role) && (
+            <button className="primary" onClick={() => rescan.mutate()} disabled={rescan.isPending}>
+              {rescan.isPending ? "Queuing…" : "Rescan"}
+            </button>
+          )}
           {isActive && (
             <button onClick={() => cancel.mutate()} disabled={cancel.isPending}>
               Cancel scan
@@ -166,16 +183,8 @@ export function ScanDetailPage() {
       )}
 
       {/* §4.6d / §9.6g — coverage-gap banner */}
-      {current.coverage && (
-        <section className="coverage-banner" role="status">
-          <h2>Scanner coverage</h2>
-          {current.coverage.resolved_revision && <p>Git revision <code>{current.coverage.resolved_revision}</code></p>}
-          <p>Tools: {current.engines?.join(", ") || "Unreported"}</p>
-          <p>{current.coverage.objects_inspected != null ? `Objects inspected: ${current.coverage.objects_inspected}` : `Files inspected: ${current.coverage.files_scanned ?? "Unmeasured"}`}.
-            {current.artefact_count === 0 && " No cryptographic assets were observed in this scan."}</p>
-          {current.coverage.gaps?.map((gap, i) => <p key={i}>{gap.path && <code>{gap.path} </code>}{gap.reason} ({gap.count})</p>)}
-        </section>
-      )}
+      {rescan.isError && <p className="form-error" role="alert">{problem(rescan.error)}</p>}
+      {current.coverage && !isActive && <ScanCoverage scan={current} />}
 
       {/* §9.5e — diff against previous scan */}
       {previous && (

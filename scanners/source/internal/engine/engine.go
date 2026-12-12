@@ -96,8 +96,7 @@ func (r *Registry) RunAll(ctx context.Context, root string) (Result, []cbom.Tool
 			merged.Gaps = append(merged.Gaps, Gap{
 				Kind: "engine_unavailable",
 				Reason: fmt.Sprintf(
-					"%s is not available, so %v were not scanned: %v",
-					e.Name(), e.Languages(), err),
+					"%s is not available: %v", e.Name(), err),
 				Count: 1,
 			})
 			continue
@@ -118,7 +117,9 @@ func (r *Registry) RunAll(ctx context.Context, root string) (Result, []cbom.Tool
 		tools = append(tools, e.Tool())
 		merged.Findings = append(merged.Findings, res.Findings...)
 		merged.Gaps = append(merged.Gaps, res.Gaps...)
-		merged.FilesScanned += res.FilesScanned
+		if e.Name() == "semgrep" {
+			merged.FilesScanned = res.FilesScanned
+		}
 	}
 
 	if ran == 0 {

@@ -119,6 +119,7 @@ export function createApi(context: ApiContext = {}) {
     // ── Scans ─────────────────────────────────────────────────────────────────
     scans: (offset = 0, limit = 25) => request<ScanList>(`/scans${query({ offset, limit })}`),
     scan: (scanId: string) => request<Scan>(`/scans/${scanId}`),
+    rescan: (scanId: string) => request<Scan>(`/scans/${encodeURIComponent(scanId)}/rescan`, { method: "POST", mutation: true }),
     capabilities: () => request<{ targets: Array<{ kind: string; scanner: string; available: boolean; reason: string | null; checked_at: string | null; engines: string[]; directory_enabled?: boolean; approved_targets?: string[] }> }>("/scans/capabilities"),
     createScan: (payload: Record<string, unknown>) =>
       request<Scan>("/scans", { method: "POST", body: payload, mutation: true }),

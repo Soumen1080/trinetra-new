@@ -670,6 +670,30 @@ dialog.scan-confirm::backdrop { background: rgb(0 0 0 / 55%); }
   font-weight: 600;
 }
 
+.scan-coverage.coverage-banner {
+  background: var(--surface);
+  color: var(--text-2);
+  border-color: var(--line);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.scan-coverage header, .coverage-meta {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+}
+.scan-coverage h2 { font-size: 1rem; margin: 0; color: var(--text); }
+.scan-coverage p, .scan-coverage details, .coverage-meta { margin: .65rem 0 0; }
+.scan-coverage summary { cursor: pointer; color: var(--p1); font-weight: 600; }
+.past-coverage { margin-bottom: var(--space-4); color: var(--text-2); font-size: .875rem; overflow-wrap: anywhere; }
+.past-coverage summary { cursor: pointer; }
+.scan-coverage li { margin-top: .4rem; }
+.source-engines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .6rem; margin: .7rem 0; }
+.engine-detail {
+  display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem;
+  background: var(--surface-2); border-radius: var(--radius-sm); padding: .65rem .8rem;
+}
+.engine-detail > small { grid-column: 1 / -1; color: var(--text-2); font-weight: 400; }
+.engine-ran, .engine-missing { color: var(--p2); font-size: .8rem; font-weight: 600; }
+.engine-missing { color: var(--p1); }
 .diff { margin: 0; }
 .diff b { color: var(--brand); font-size: 1.3rem; }
 

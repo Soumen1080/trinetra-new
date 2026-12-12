@@ -6,6 +6,7 @@ Use TRINETRA_BROWSER_CHANNEL=chrome or msedge for system installations.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
@@ -45,15 +46,30 @@ def check_page(page, origin, kind, identifier, evidence):
     if page.locator(".progress-header .status-failed").count():
         raise AssertionError(page.locator(".scan-errors").inner_text())
     page.locator(".coverage-banner").first.wait_for()
+    if kind == "local_path":
+        coverage = page.locator(".scan-coverage")
+        assert coverage.locator(".engine-detail .engine-ran").count() == 2, coverage.inner_text()
+        assert "No gaps reported" in coverage.inner_text(), coverage.inner_text()
+        assert "Semgrep files" in coverage.inner_text()
     page.get_by_text(evidence, exact=False).first.wait_for()
     page.goto(origin + "/explorer?q=" + ("rsa" if kind == "local_path" else evidence))
     page.get_by_text(evidence, exact=False).first.wait_for()
     print(f"Verified {kind} through browser and Explorer ({evidence})", flush=True)
+    return scan_id
 
 
 def run(inputs: Path):
     for corpus in ("positive", "deployment"):
         shutil.copytree(FIXTURES / corpus, inputs / corpus)
+    # Regression for bare ampersands in JSX text. Also require an actual
+    # finding, so excluding TSX altogether cannot make this test pass.
+    for component in ("ComplianceDashboard", "MigrationPlanner", "RecommendationWorkspace", "ReportPreview"):
+        shutil.copyfile(ROOT / "frontend/src/components" / f"{component}.tsx",
+                        inputs / "positive" / f"{component}.tsx")
+    (inputs / "positive/Hash.tsx").write_text(
+        'import crypto from "node:crypto";\n'
+        'export const Hash = () => <span>Test & Status {crypto.createHash("sha256").digest("hex")}</span>;\n'
+    )
     binary = "imports.exe" if os.name == "nt" else "imports"
     subprocess.run(
         [
@@ -137,7 +153,18 @@ def run(inputs: Path):
                 ),
                 ("container_image", "directory:deployment", "server.crt"),
             ]:
-                check_page(page, origin, kind, identifier, evidence)
+                scan_id = check_page(page, origin, kind, identifier, evidence)
+                if kind == "local_path":
+                    result = compose("exec", "-T", "scanner-source", "cat",
+                                     f"/artifact-store/cbom/{scan_id}.json", capture_output=True)
+                    assets = json.loads(result.stdout)["components"]
+                    sites = {
+                        (item["evidence"]["occurrences"][0]["location"], prop["value"])
+                        for item in assets for prop in item["properties"]
+                        if prop["name"] == "trinetra:detection-method"
+                    }
+                    assert ("java/CryptoUsage.java", "cbomkit_engine") in sites, sites
+                    assert any(path == "Hash.tsx" for path, _ in sites), sites
             page.goto(origin + "/scans")
             entries = page.locator(".scan-entry")
             source = entries.filter(has_text="positive")

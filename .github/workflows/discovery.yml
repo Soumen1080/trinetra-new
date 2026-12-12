@@ -29,7 +29,7 @@ jobs:
           python -m pip install -e "./backend[dev,report]" playwright
           python -m playwright install chromium --with-deps
           python -m venv "$RUNNER_TEMP/rules"
-          "$RUNNER_TEMP/rules/bin/pip" install semgrep==1.176.1
+          "$RUNNER_TEMP/rules/bin/pip" install semgrep==1.189.0
           mkdir -p "$RUNNER_TEMP/scanner-tools"
           ln -s "$RUNNER_TEMP/rules/bin/semgrep" "$RUNNER_TEMP/scanner-tools/semgrep"
           image=$(docker create anchore/syft:v1.20.0)

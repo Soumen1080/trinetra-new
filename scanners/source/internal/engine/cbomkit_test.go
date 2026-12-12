@@ -2,10 +2,33 @@ package engine
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/trinetra/cbom-go/cbom"
 )
+
+func TestCBOMkitKeepsEveryLocalOccurrence(t *testing.T) {
+	doc, err := parseCBOMkitOutput([]byte(`{"components":[{
+	  "type":"cryptographic-asset","name":"AES",
+	  "cryptoProperties":{"assetType":"algorithm"},
+	  "evidence":{"occurrences":[
+		{"location":"src/a.py","line":1},
+		{"location":"src/b.py","line":9},
+		{"location":"../other/project.py","line":1}
+	  ]}
+	}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	doc.Components[0].Evidence.Occurrences[1].Location = filepath.Join(root, "src", "b.py")
+	got := adaptCBOMkit(doc, root)
+	if len(got.Findings) != 2 || len(got.Gaps) != 1 ||
+		got.Findings[1].Location.Path != "src/b.py" || got.Findings[1].Location.Line != 9 {
+		t.Fatalf("expected two repository locations and one gap, got %+v", got)
+	}
+}
 
 // Recorded CBOMkit output. Testing the adapter against a fixture rather than a
 // live engine is deliberate: it verifies the trust boundary on a machine with no
@@ -85,12 +108,12 @@ func TestAdaptCBOMkitDocument(t *testing.T) {
 		byName[f.Name] = f
 	}
 
-	aes, ok := byName["AES-128-CBC"]
+	aes, ok := byName["AES-CBC"]
 	if !ok {
 		t.Fatal("AES finding missing")
 	}
-	if size, has := aes.KeySize(); !has || size != 128 {
-		t.Errorf("AES key size = %d (%v), want 128", size, has)
+	if _, has := aes.KeySize(); has {
+		t.Error("default AES parameter was treated as an observed key size")
 	}
 	if aes.Mode != "cbc" {
 		t.Errorf("AES mode = %q, want cbc", aes.Mode)
@@ -226,7 +249,7 @@ func TestCBOMkitToolMetadataIsComplete(t *testing.T) {
 // a false coverage claim.
 func TestCBOMkitLanguagesAreHonest(t *testing.T) {
 	got := (&CBOMkitEngine{}).Languages()
-	want := map[string]bool{"java": true, "python": true, "go": true}
+	want := map[string]bool{"java": true, "python": true, "csharp": true}
 
 	if len(got) != len(want) {
 		t.Fatalf("languages = %v, want exactly %v", got, want)
@@ -242,7 +265,8 @@ func TestCBOMkitAlgorithmName(t *testing.T) {
 	cases := map[string]string{
 		"AES-128-CBC": "aes",
 		"RSA-2048":    "rsa",
-		"SHA-256":     "sha",
+		"SHA-256":     "sha256",
+		"ML-KEM-768":  "ml-kem",
 		"MD5":         "md5",
 		"":            "",
 	}

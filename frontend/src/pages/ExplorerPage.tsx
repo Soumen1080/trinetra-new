@@ -16,7 +16,7 @@ import {
   ExportButton,
 } from "../components";
 import { RiskBadge } from "../components/RiskBadge";
-import { titleCase } from "../risk";
+import { formatDate, titleCase } from "../risk";
 
 /**
  * CBOM Explorer — the analyst's main working surface (§9.6).
@@ -56,6 +56,17 @@ export function ExplorerPage() {
     queryFn: () => api.scans(),
     enabled: !!project,
   });
+  // Explorer includes historical findings. Keep old gaps accessible without
+  // presenting a past engine failure as a warning for the latest run.
+  const scans = recent.data?.items ?? [];
+  const warnings = scans.filter(scan => ["partial", "failed"].includes(scan.status) ||
+    (scan.status === "succeeded" && scan.artefact_count === 0));
+  const currentWarnings = warnings.filter(scan => !scans.some(other =>
+    other.created_at > scan.created_at && ["partial", "failed", "succeeded"].includes(other.status) &&
+    other.target_kind === scan.target_kind && other.target_identifier === scan.target_identifier &&
+    other.target_reference === scan.target_reference && other.application_id === scan.application_id
+  ));
+  const pastWarnings = warnings.filter(scan => !currentWarnings.includes(scan));
   const response = useQuery({
     queryKey: ["artefacts", project?.id, filters],
     queryFn: () => api.artefacts(filters),
@@ -263,11 +274,19 @@ export function ExplorerPage() {
           )}
 
           {recent.isError && <p role="alert">Scan coverage could not be loaded.</p>}
-          {recent.data?.items.filter(scan => ["partial","failed"].includes(scan.status) || scan.artefact_count === 0)
-            .slice(0, 3).map(scan => <div className="coverage-banner" key={scan.id}>
+          {currentWarnings.slice(0, 3).map(scan => <div className="coverage-banner" key={scan.id}>
               <Link to={`/scans/${scan.id}`}>{scan.display_name || scan.target_identifier}</Link>
               {" · "}{titleCase(scan.status)} · {scan.coverage?.gaps?.[0]?.reason || (scan.status === "failed" ? "No reliable result" : "No findings observed")}
             </div>)}
+          {pastWarnings.length > 0 && (
+            <details className="past-coverage">
+              <summary>Earlier scans with coverage warnings ({pastWarnings.length})</summary>
+              {pastWarnings.map(scan => <p key={scan.id}>
+                <Link to={`/scans/${scan.id}`}>{scan.display_name || scan.target_identifier}</Link>
+                {" · "}{formatDate(scan.created_at)} · {scan.coverage?.gaps?.[0]?.reason || titleCase(scan.status)}
+              </p>)}
+            </details>
+          )}
           {hasPartialResults && (
             <div className="coverage-banner" role="status">
               ⚠ Partial results — the scan is still running. Refresh to see new findings.

@@ -8,6 +8,7 @@ import { Page, Panel, Empty, Skeleton, ErrorState, DemoDataLoader } from "../com
 import { titleCase, formatDate } from "../risk";
 import type { Scan } from "../api/client";
 import { problem } from "../components/ErrorState";
+import { SourceEngines } from "../components/ScanCoverage";
 
 /**
  * Scans page — the scan management hub (§9.5).
@@ -202,7 +203,9 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
           {healthMessage && <p>{healthMessage}</p>}
           {capabilities.filter((item) => !item.available).map(item =>
             <p key={item.kind}>{titleCase(item.kind)} — {item.reason}</p>)}
-          {selected && <p>Available engines: {selected.engines.join(", ")}</p>}
+          {selected && (["local_path", "git_repository"].includes(kind)
+            ? <SourceEngines engines={selected.engines} live />
+            : <p>Available engines: {selected.engines.join(", ")}</p>)}
           {selected?.checked_at && <small>Worker checked {formatDate(selected.checked_at)}</small>}
           {kind === "cloud_account" && <p>Use the scope for an available engine. {selected?.engines.includes("pkcs11") && "hsm for the mounted export. "}{selected?.engines.includes("aws-kms") && "aws:REGION for AWS. "}{selected?.engines.includes("gcp-kms") && "gcp:LOCATION for Google Cloud. "}{selected?.engines.includes("azure-keyvault") && "azure for the configured vault."}</p>}
           {selected?.directory_enabled && <p>For an unpacked deployment use directory: followed by its relative path.</p>}

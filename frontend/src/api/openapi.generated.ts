@@ -1398,6 +1398,10 @@ export interface components {
             coverage?: components["schemas"]["CoverageStats"] | null;
             /** Engines */
             engines?: string[];
+            /** Engine Versions */
+            engine_versions?: {
+                [key: string]: string;
+            };
             /** Application Id */
             application_id?: string | null;
             /** Id */

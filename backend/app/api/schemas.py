@@ -97,6 +97,7 @@ class ScanCreateRequest(TrinetraModel):
 class ScanResponse(TrinetraModel):
     coverage: CoverageStats | None = None
     engines: list[str] = Field(default_factory=list)
+    engine_versions: dict[str, str] = Field(default_factory=dict)
     application_id: str | None = None
     id: str
     project_id: str | None = None
