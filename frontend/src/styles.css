@@ -580,6 +580,13 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none !important;
    SCAN LIST (ScansPage)
    ═══════════════════════════════════════════════════════════════════════════ */
 .scan-list { display: grid; }
+.scan-entry { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.scan-entry + .scan-entry { border-top: 1px solid var(--line); }
+.scan-entry .scan-row { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+button.scan-delete { color: var(--p0); border-color: var(--p0-border); background: var(--p0-bg); }
+button.scan-delete:hover:not(:disabled) { border-color: var(--p0); }
+dialog.scan-confirm { margin: auto; color: inherit; overflow-wrap: anywhere; }
+dialog.scan-confirm::backdrop { background: rgb(0 0 0 / 55%); }
 .scan-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

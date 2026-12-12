@@ -138,6 +138,21 @@ def run(inputs: Path):
                 ("container_image", "directory:deployment", "server.crt"),
             ]:
                 check_page(page, origin, kind, identifier, evidence)
+            page.goto(origin + "/scans")
+            entries = page.locator(".scan-entry")
+            source = entries.filter(has_text="positive")
+            source.locator(".scan-delete").click()
+            dialog = page.get_by_role("dialog")
+            dialog.get_by_role("button", name="Cancel").click()
+            source.locator(".scan-delete").click()
+            with page.expect_response(
+                lambda res: res.request.method == "DELETE" and "/api/scans/" in res.url
+            ) as removal:
+                dialog.get_by_role("button", name="Delete scan").click()
+            assert removal.value.status == 204, removal.value.text()[:350]
+            source.wait_for(state="detached")
+            assert entries.count() == 3
+            print("Verified cancel and delete on disposable source scan", flush=True)
             compose("stop", "scanner-source")
             page.goto(origin + "/scans")
             page.locator("#scans-launch-btn").click()

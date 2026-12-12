@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.models.base import utcnow
+from app.models import tables
 from app.models.tables import Scan
 from app.services import scanner_registry
 from app.services.scan_orchestrator import prepare_scan_target
@@ -147,3 +148,75 @@ def test_plan_versioning_and_same_system_followup(tmp_path):
         client.get("/api/migration/plan", headers=headers).json()["items"][0]["status"]
         == "complete"
     )
+    assert client.delete("/api/scans/follow", headers=headers).status_code == 204
+    item = client.get("/api/migration/plan", headers=headers).json()["items"][0]
+    assert item["status"] == "in_progress" and not item["followup_scan_id"]
+    assert client.delete("/api/scans/scan-1", headers=headers).status_code == 204
+    with factory() as session:
+        for model in (tables.Artefact, tables.ArtefactContext, tables.RiskAssessment,
+                      tables.MigrationWork):
+            assert session.query(model).count() == 0
+
+
+def test_delete_preserves_work_shared_with_a_rescan(tmp_path):
+    client, factory, _ = seeded_client(tmp_path)
+    with factory() as session:
+        original = session.get(Scan, "scan-1")
+        session.add(Scan(id="rescan", project_id=original.project_id,
+                         target_identifier=original.target_identifier, status="succeeded"))
+        session.flush()
+        session.get(tables.Artefact, "art-1").inventory_key = "shared"
+        survivor = session.get(tables.Artefact, "art-2")
+        survivor.scan_id = "rescan"
+        survivor.inventory_key = "shared"
+        session.add(tables.MigrationWork(
+            project_id=original.project_id, inventory_key="shared", version=1,
+            details={"source_scan_id": original.id, "owner": "Payments"},
+        ))
+        session.add(tables.DependencyEdge(
+            id="edge", scan_id=original.id, source_id="app-1", target_id="art-1",
+            source_kind="application", target_kind="algorithm", relation="uses",
+        ))
+        session.commit()
+    assert client.delete("/api/scans/scan-1", headers=_headers(client)).status_code == 204
+    with factory() as session:
+        item = session.get(tables.MigrationWork, ("project-1", "shared"))
+        assert item.details["source_scan_id"] == "rescan"
+        assert item.details["owner"] == "Payments" and item.version == 2
+        assert session.get(tables.DependencyEdge, "edge") is None
+        assert session.get(tables.Artefact, "art-2").scan_id == "rescan"
+
+
+def test_delete_only_finished_scan_and_its_generated_files(tmp_path, monkeypatch):
+    client, factory, _ = _client(tmp_path)
+    headers = _headers(client)
+    monkeypatch.setenv("TRINETRA_INPUT_ROOT", str(tmp_path / "inputs"))
+    monkeypatch.setenv("TRINETRA_ARTIFACT_STORE", str(tmp_path / "artifacts"))
+    result = client.post("/api/scans", headers=headers, json={
+        "target_kind": "git_repository",
+        "target_identifier": "https://fixture.invalid/repo",
+    })
+    scan_id = result.json()["id"]
+    route = f"/api/scans/{scan_id}"
+    staged = tmp_path / "inputs" / scan_id / "repo.py"
+    original = tmp_path / "inputs" / "original.py"
+    cbom = tmp_path / "artifacts" / "cbom" / f"{scan_id}.json"
+    report_id = str(uuid.uuid4())
+    report = tmp_path / "reports" / f"{report_id}.json"
+    for path in (staged, original, cbom, report):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture")
+    assert client.delete(route, headers=headers).status_code == 409
+    assert staged.exists()
+    with factory() as session:
+        session.get(Scan, scan_id).status = "succeeded"
+        session.add(tables.Report(id=report_id, scan_id=scan_id, format="json",
+                                  storage_path=str(original)))
+        session.commit()
+    assert client.delete(route, headers=headers).status_code == 204
+    assert client.delete(route, headers=headers).status_code == 404
+    assert original.exists()
+    assert not any(path.exists() for path in (staged.parent, cbom, report))
+    with factory() as session:
+        assert session.get(tables.Report, report_id) is None
+        assert session.query(tables.ScanProgressEvent).count() == 0

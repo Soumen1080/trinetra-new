@@ -125,6 +125,7 @@ from app.services.risk_assessment import (
     current_settings,
     record_recommendation,
 )
+from app.services.scan_cleanup import remove_scan
 from app.services.scan_orchestrator import QueueUnavailableError, publish_progress
 from app.services.scanner_registry import cloud_engine, valid_git_url
 
@@ -962,6 +963,8 @@ def delete_scan(scan_id: str, request: Request, principal: Admin, session: Db) -
     row = scan_for_project(session, scan_id=scan_id, project_id=project.id)
     if row is None:
         raise _not_found("Scan")
+    if not ScanStatus(row.status).is_terminal:
+        raise HTTPException(409, detail="Cancel or finish the scan before deleting it.")
     _audit(
         session,
         request,
@@ -971,7 +974,11 @@ def delete_scan(scan_id: str, request: Request, principal: Admin, session: Db) -
         resource_type="scan",
         resource_id=row.id,
     )
-    session.delete(row)
+    try:
+        remove_scan(session, row, Path(request.app.state.report_store))
+    except OSError as error:
+        session.rollback()
+        raise HTTPException(500, detail="Could not remove scan files. Check storage permissions and retry.") from error
     session.commit()
 
 

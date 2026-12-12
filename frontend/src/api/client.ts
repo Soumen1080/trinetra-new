@@ -123,6 +123,7 @@ export function createApi(context: ApiContext = {}) {
     createScan: (payload: Record<string, unknown>) =>
       request<Scan>("/scans", { method: "POST", body: payload, mutation: true }),
     cancelScan: (scanId: string) => request<Scan>(`/scans/${scanId}/cancel`, { method: "POST", mutation: true }),
+    deleteScan: (scanId: string) => request<void>(`/scans/${encodeURIComponent(scanId)}`, { method: "DELETE", mutation: true }),
     progress: async (scanId: string) => {
       const events = await request<components["schemas"]["ScanProgressResponse"][]>(`/scans/${scanId}/progress`);
       return events.at(-1) ?? null;

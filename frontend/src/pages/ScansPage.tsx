@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +15,9 @@ import { problem } from "../components/ErrorState";
  */
 export function ScansPage() {
   const api = useApi();
-  const { project } = useAuth();
+  const { project, user } = useAuth();
+  const [deleting, setDeleting] = useState<Scan | null>(null);
+  const [notice, setNotice] = useState("");
   const client = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
 
@@ -29,6 +31,7 @@ export function ScansPage() {
     queryKey: ["scans", project?.id],
     queryFn: () => api.scans(),
     enabled: !!project,
+    refetchInterval: query => query.state.data?.items.some(s => ["queued","running"].includes(s.status)) ? 5000 : false,
   });
   const create = useMutation({
     mutationFn: api.createScan,
@@ -74,6 +77,15 @@ export function ScansPage() {
         />
       )}
 
+      {deleting && deleting.project_id === project.id && (
+        <DeleteScanDialog scan={deleting} close={() => setDeleting(null)}
+          onDeleted={() => {
+            setNotice(`Deleted the scan of ${deleting.target_identifier}.`);
+            setDeleting(null);
+            void client.invalidateQueries();
+          }} />
+      )}
+      {notice && <p role="status">{notice}</p>}
       {scans.isPending ? (
         <Skeleton rows={7} />
       ) : scans.isError ? (
@@ -85,7 +97,16 @@ export function ScansPage() {
         >
           <div className="scan-list">
             {scans.data.items.map((scan) => (
-              <ScanRow key={scan.id} scan={scan} />
+              <div className="scan-entry" key={scan.id}>
+                <ScanRow scan={scan} />
+                {user?.role === "admin" && (
+                  <button className="scan-delete" type="button"
+                    aria-label={`Delete scan of ${scan.target_identifier} from ${formatDate(scan.created_at)}`}
+                    disabled={["queued", "running"].includes(scan.status)}
+                    title={["queued", "running"].includes(scan.status) ? "Cancel or finish the scan first" : "Delete scan"}
+                    onClick={() => { setNotice(""); setDeleting(scan); }}>Delete</button>
+                )}
+              </div>
             ))}
           </div>
         </Panel>
@@ -242,6 +263,32 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
         </footer>
       </form>
     </section>
+  );
+}
+
+function DeleteScanDialog({ scan, close, onDeleted }: { scan: Scan; close: () => void; onDeleted: () => void }) {
+  const api = useApi();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const deletion = useMutation({ mutationFn: () => api.deleteScan(scan.id), onSuccess: onDeleted });
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return (
+    <dialog className="dialog scan-confirm" ref={dialog} aria-labelledby="delete-title"
+      onCancel={event => { event.preventDefault(); if (!deletion.isPending) close(); }}>
+      <h2 id="delete-title">Delete this scan?</h2>
+      <div><strong>{scan.target_identifier}</strong><br />{formatDate(scan.created_at)}</div>
+      <p>This permanently removes this scan, its {scan.artefact_count.toLocaleString()} findings, assessments, reports and staged files. The original repository and other scans will stay intact.</p>
+      {deletion.isError && <p className="form-error" role="alert">{problem(deletion.error)}</p>}
+      <footer>
+        <button type="button" disabled={deletion.isPending} onClick={close}>Cancel</button>
+        <button type="button" className="scan-delete" disabled={deletion.isPending} onClick={() => deletion.mutate()}>
+          {deletion.isPending ? "Deleting…" : "Delete scan"}
+        </button>
+      </footer>
+    </dialog>
   );
 }
 

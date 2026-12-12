@@ -2,7 +2,24 @@
 
 The first release should let an engineer answer three questions about a system they own. Where did Trinetra observe cryptography? Which parts of the system did the scan cover? Can another engineer reproduce the result? Build that inventory through priorities 1–3, then use it to decide which migrations to fund and how to verify them.
 
-This plan uses local revision `2fa157f` as its baseline. The observations below come from the checked-in code, configuration and fixtures. Runtime results and accuracy measurements are deliverables for the implementation work.
+## Implementation status on 13 December 2026
+
+The original gap analysis below describes the starting point. Use the [deployment guide](readme.md) for the current settings and the [benchmark report](docs/accuracy_benchmark.md) for reproducible measurements.
+
+| Priority | Implemented and verified locally | Remaining validation |
+| --- | --- | --- |
+| 1. Scanner availability | Worker readiness, expiring reports and submission checks cover six target kinds. Chrome, Compose, Redis and Celery exercised local source, HSM export, binary and unpacked deployment inputs through Explorer. Stopping the source service removed both source choices. | The native suite covers pinned HTTPS Git, a digest-pinned registry image and loopback TLS/SSH. Add these cases to the browser suite and verify cloud permissions on a dedicated account. |
+| 2. Deployment | Portable read-only inputs, separate staging, development override, opt-in scanner profiles, private secrets and worker health checks are in place. A Compose upgrade from database revision 0005 to 0006 preserved the existing inventory. | Validate a second host and the operator's restore procedure before a production rollout. |
+| 3. Accuracy | Seven source languages, 31 labelled sites, 33 algorithm findings, six key sizes and nine modes. The separate three-site SHA-2 project sample passed. The non-source checks assert specific evidence. | Collect independent project samples and fully label negative and positive examples for each non-source scanner before publishing precision or recall for them. |
+| 4. Coverage | Scan detail, Explorer and reports expose failures, skipped engines and unobserved inputs. The negative source fixture produced zero findings with a visible CBOMkit gap. | Extend measured counts to engines that still return unknown coverage. |
+| 5. Migration | Project work items retain edits, owner, replacement, effort, compatibility evidence, rollback and follow-up scan. Tests cover edit conflicts and follow-up target checks. | Verify that the change actually removed the identified exposure during review of the follow-up scan. |
+| 6. Compatibility | The local TLS lab verifies trust, hybrid negotiation, classical fallback and incompatible peers, and measures bytes and latency. SSH observes a presented host key only. | Test deployed peer versions, PQC certificate chains, SSH KEX, hardware-backed signing and representative workloads. |
+| 7. Risk assumptions | The project preset, owner context and temporary X/Y/Z comparisons are separate. The native test checks that the comparison leaves the saved assessment untouched. | Validate scenario assumptions with system owners. |
+| 8. Long-lived data | Context review separates unconfirmed lifetimes and unresolved purpose from key-establishment findings. Tests exclude signature-only use and distinguish retention from required secrecy. | Confirm data categories, exposure and lifetimes with owners before prioritizing a real inventory. |
+
+## Original implementation plan
+
+The baseline is revision `2fa157f`. The following sections preserve the original findings, design and acceptance criteria.
 
 ## First release — trustworthy discovery
 
