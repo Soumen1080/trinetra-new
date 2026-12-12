@@ -168,7 +168,8 @@ export function ScanDetailPage() {
       {current.coverage && (
         <section className="coverage-banner" role="status">
           <h2>Scanner coverage</h2>
-          <p>Files inspected: {current.coverage.files_scanned ?? "Unmeasured"}.
+          <p>Tools: {current.engines?.join(", ") || "Unreported"}</p>
+          <p>{current.coverage.objects_inspected != null ? `Objects inspected: ${current.coverage.objects_inspected}` : `Files inspected: ${current.coverage.files_scanned ?? "Unmeasured"}`}.
             {current.artefact_count === 0 && " No cryptographic assets were observed in this scan."}</p>
           {current.coverage.gaps?.map((gap, i) => <p key={i}>{gap.path && <code>{gap.path} </code>}{gap.reason} ({gap.count})</p>)}
         </section>

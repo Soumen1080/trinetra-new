@@ -99,7 +99,7 @@ func (s *Scanner) Scan(ctx context.Context, tree *DependencyTree, sourceResolver
 
 		// Cache the results (11C.1a)
 		doc := cbom.Document{
-			BomFormat:   "CycloneDX",
+			BOMFormat:   "CycloneDX",
 			SpecVersion: "1.6",
 			Components:  convertToCBOM(findings, purl),
 		}

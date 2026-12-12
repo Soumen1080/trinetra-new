@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import type { PlanItem, WorkDetails } from "../api/client";
 import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
-import { ErrorState } from "./ErrorState";
+import { ErrorState, problem } from "./ErrorState";
 
 const fields = {
   owner: "Owner", target_system: "Target system", replacement: "Proposed replacement",
@@ -40,7 +40,7 @@ function Item({item}: {item: PlanItem}) {
         {["untested","passed","failed","fallback"].map(s=><option key={s}>{s}</option>)}</select></label>
       <label>Completion status<select name="status" defaultValue={item.status}>
         {["planned","in_progress","blocked","complete"].map(s=><option key={s}>{s}</option>)}</select></label>
-      {save.isError && <ErrorState error={save.error} />}
+      {save.isError && <p role="alert">{problem(save.error)}</p>}
       <button disabled={save.isPending}>Save work item</button>
     </form>
   </details>;

@@ -46,6 +46,7 @@ type TargetComponent struct {
 }
 
 type Component struct {
+	PURL string `json:"purl,omitempty"`
 	Type             string            `json:"type"`
 	BOMRef           string            `json:"bom-ref"`
 	Name             string            `json:"name"`
@@ -100,6 +101,8 @@ type Property struct {
 // non-deterministic.
 type BuildOptions struct {
 	Gaps []Gap
+	FilesScanned *int
+	ObjectsInspected *int
 	ScanID     string
 	TargetName string
 	// Timestamp is supplied by the caller rather than read from the clock, so
@@ -155,13 +158,20 @@ func Build(findings []Finding, opts BuildOptions) Document {
 		components = append(components, toComponent(f))
 	}
 
+	properties := gapProperties(opts.Gaps)
+	if opts.FilesScanned != nil {
+		properties = append(properties, Property{"trinetra:files_scanned", strconv.Itoa(*opts.FilesScanned)})
+	}
+	if opts.ObjectsInspected != nil {
+		properties = append(properties, Property{"trinetra:objects_inspected", strconv.Itoa(*opts.ObjectsInspected)})
+	}
 	return Document{
 		BOMFormat:    "CycloneDX",
 		SpecVersion:  SpecVersion,
 		SerialNumber: serialNumberFor(opts.ScanID),
 		Version:      1,
 		Metadata: Metadata{
-			Properties: gapProperties(opts.Gaps),
+			Properties: properties,
 			Timestamp: opts.Timestamp,
 			Tools:     opts.Tools,
 			Component: &TargetComponent{Type: "application", Name: opts.TargetName},

@@ -2,7 +2,6 @@ package transitive
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/trinetra/cbom-go/cbom"
@@ -26,7 +25,7 @@ func TestPURLCache(t *testing.T) {
 
 	// Cache a document
 	doc := cbom.Document{
-		BomFormat:   "CycloneDX",
+		BOMFormat:   "CycloneDX",
 		SpecVersion: "1.6",
 		SerialNumber: "urn:uuid:test",
 	}
@@ -81,7 +80,7 @@ func TestAttributeToSource(t *testing.T) {
 		AssetType: cbom.AssetAlgorithm,
 		Name:      "AES",
 		Algorithm: "AES-256-GCM",
-		Note:      "Original note",
+		Snippet:   "Original note",
 	}
 
 	purl := "pkg:npm/crypto-lib@1.0.0"
@@ -89,13 +88,13 @@ func TestAttributeToSource(t *testing.T) {
 	attributed := AttributeToSource(finding, purl)
 
 	// Should have dependency attribution in note
-	if !contains(attributed.Note, "From dependency") {
-		t.Errorf("Note should contain attribution: %s", attributed.Note)
+	if !contains(attributed.Snippet, "From dependency") {
+		t.Errorf("Note should contain attribution: %s", attributed.Snippet)
 	}
 
 	// Should preserve original note
-	if !contains(attributed.Note, "Original note") {
-		t.Errorf("Note should preserve original: %s", attributed.Note)
+	if !contains(attributed.Snippet, "Original note") {
+		t.Errorf("Note should preserve original: %s", attributed.Snippet)
 	}
 
 	// Should have PURL in extra
@@ -127,12 +126,10 @@ func TestScanBudget(t *testing.T) {
 		t.Error("Should not be able to scan at depth 2")
 	}
 
-	// Can scan up to max dependencies
-	budget.RecordScan()
+	// Each check precedes the operation it authorises.
 	if !budget.CanScan(0) {
 		t.Error("Should be able to scan 1st dependency")
 	}
-
 	budget.RecordScan()
 	if !budget.CanScan(0) {
 		t.Error("Should be able to scan 2nd dependency")

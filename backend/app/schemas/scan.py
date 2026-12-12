@@ -74,6 +74,7 @@ class CoverageStats(TrinetraModel):
     files_skipped: int | None = Field(default=None, ge=0)
     bytes_scanned: int | None = Field(default=None, ge=0)
     skipped_components: int = Field(default=0, ge=0)
+    objects_inspected: int | None = Field(default=None, ge=0)
     languages_detected: list[str] = Field(default_factory=list)
     gaps: list[CoverageGap] = Field(default_factory=list)
 

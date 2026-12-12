@@ -66,7 +66,13 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 			500, err)
 	}
 
+	// A sum from two engines can count the same file twice.
+	var files *int
+	if len(tools) == 1 && tools[0].Name == "semgrep-oss" {
+		files = &result.FilesScanned
+	}
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
+		FilesScanned: files,
 		Gaps: result.Gaps,
 		ScanID:     req.ScanID,
 		TargetName: req.TargetReference,

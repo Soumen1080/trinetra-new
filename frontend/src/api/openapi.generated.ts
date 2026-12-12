@@ -21,6 +21,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health Ready */
+        get: operations["health_ready_health_ready_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health Live */
+        get: operations["health_live_health_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prometheus Metrics */
+        get: operations["prometheus_metrics_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -146,6 +197,40 @@ export interface paths {
         head?: never;
         /** Update User */
         patch: operations["update_user_api_admin_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/migration/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Migration Plan */
+        get: operations["migration_plan_api_migration_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/migration/plan/{artefact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Migration Work */
+        put: operations["save_migration_work_api_migration_plan__artefact_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/scans/capabilities": {
@@ -553,6 +638,197 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/demo/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demo Seed
+         * @description Seed a realistic enterprise crypto-inventory into the calling project.
+         *
+         *     Writes 3 succeeded scans with 48 artefacts, risk assessments and
+         *     recommendations.  Idempotent — safe to call multiple times.
+         */
+        post: operations["demo_seed_api_demo_seed_post"];
+        /**
+         * Demo Seed Delete
+         * @description Remove all demo-seeded rows from the calling project.
+         */
+        delete: operations["demo_seed_delete_api_demo_seed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artefacts/export/csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Artefacts Csv
+         * @description Export filtered artefacts as CSV (§4.6, §4.8).
+         */
+        get: operations["export_artefacts_csv_api_artefacts_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/applications/{application_id}/observed-vs-declared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Observed Vs Declared Protocols
+         * @description Compare observed protocol findings vs declared configuration (Phase 11A).
+         *
+         *     Returns a comparison showing whether live TLS/SSH observations match what
+         *     the configuration declares. A mismatch indicates a load balancer or proxy
+         *     accepting protocols the backend forbids.
+         */
+        get: operations["compare_observed_vs_declared_protocols_api_applications__application_id__observed_vs_declared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/mosca-timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mosca Timeline
+         * @description Return Mosca inequality timeline data for applications in the active project.
+         */
+        get: operations["get_mosca_timeline_api_risk_mosca_timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Risk Heatmap
+         * @description 5x5 risk heatmap matrix: business criticality x quantum vulnerability.
+         */
+        get: operations["get_risk_heatmap_api_risk_heatmap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/dependency-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dependency Graph
+         * @description Directed dependency graph of application -> libraries -> algorithms.
+         */
+        get: operations["get_dependency_graph_api_risk_dependency_graph_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/hndl": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Hndl Artefacts
+         * @description Findings exposed to Harvest Now, Decrypt Later (HNDL) risk.
+         */
+        get: operations["get_hndl_artefacts_api_risk_hndl_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/compliance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Compliance Posture
+         * @description Calculate project cryptographic compliance against CNSA 2.0, NIST IR 8547, and BSI standards.
+         */
+        get: operations["get_compliance_posture_api_risk_compliance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk/algorithm-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Algorithm Inventory
+         * @description Grouped algorithm inventory breakdown with quantum-safe classification and priority.
+         */
+        get: operations["get_algorithm_inventory_api_risk_algorithm_inventory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -636,6 +912,14 @@ export interface components {
         };
         /** ArtefactListItem */
         ArtefactListItem: {
+            /** Confidentiality Years */
+            confidentiality_years?: number | null;
+            /** Data Classification */
+            data_classification?: string | null;
+            /** Exposure */
+            exposure?: string | null;
+            /** Context Reason */
+            context_reason?: string | null;
             /** Id */
             id: string;
             /** Scan Id */
@@ -730,6 +1014,57 @@ export interface components {
             migration_time_years?: number | null;
             /** Retention Evidence */
             retention_evidence?: components["schemas"]["RetentionEvidence"][] | null;
+        };
+        /**
+         * CoverageGap
+         * @description Something the scanner could not inspect.
+         *
+         *     Surfaced in the UI, not only in the report. A stripped binary that could not
+         *     be analysed is a hole in the inventory, and the user must see the hole.
+         */
+        CoverageGap: {
+            /** Path */
+            path?: string | null;
+            /**
+             * Reason
+             * @description Plain language, e.g. 'binary is stripped; symbol table unavailable' or 'file exceeds 10 MB scan limit'.
+             */
+            reason: string;
+            /**
+             * Kind
+             * @description unparseable | skipped | too_large | timeout | unsupported_language | permission_denied
+             */
+            kind: string;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+        };
+        /**
+         * CoverageStats
+         * @description How much of the target was actually inspected.
+         */
+        CoverageStats: {
+            /** Files Discovered */
+            files_discovered?: number | null;
+            /** Files Scanned */
+            files_scanned?: number | null;
+            /** Files Skipped */
+            files_skipped?: number | null;
+            /** Bytes Scanned */
+            bytes_scanned?: number | null;
+            /**
+             * Skipped Components
+             * @default 0
+             */
+            skipped_components: number;
+            /** Objects Inspected */
+            objects_inspected?: number | null;
+            /** Languages Detected */
+            languages_detected?: string[];
+            /** Gaps */
+            gaps?: components["schemas"]["CoverageGap"][];
         };
         /**
          * CsvImportRequest
@@ -833,6 +1168,66 @@ export interface components {
             skipped: number;
             /** Errors */
             errors?: string[];
+        };
+        /** MigrationWorkRequest */
+        MigrationWorkRequest: {
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /**
+             * Target System
+             * @default
+             */
+            target_system: string;
+            /**
+             * Replacement
+             * @default
+             */
+            replacement: string;
+            /**
+             * Compatibility Test
+             * @default
+             */
+            compatibility_test: string;
+            /**
+             * Compatibility Result
+             * @default untested
+             * @enum {string}
+             */
+            compatibility_result: "untested" | "passed" | "failed" | "fallback";
+            /**
+             * Evidence
+             * @default
+             */
+            evidence: string;
+            /**
+             * Rollback
+             * @default
+             */
+            rollback: string;
+            /**
+             * Effort
+             * @default
+             */
+            effort: string;
+            /**
+             * Status
+             * @default planned
+             * @enum {string}
+             */
+            status: "planned" | "in_progress" | "blocked" | "complete";
+            /**
+             * Followup Scan Id
+             * @default
+             */
+            followup_scan_id: string;
         };
         /** PageMeta */
         PageMeta: {
@@ -998,6 +1393,11 @@ export interface components {
         };
         /** ScanResponse */
         ScanResponse: {
+            coverage?: components["schemas"]["CoverageStats"] | null;
+            /** Engines */
+            engines?: string[];
+            /** Application Id */
+            application_id?: string | null;
             /** Id */
             id: string;
             /** Project Id */
@@ -1135,11 +1535,22 @@ export interface components {
         };
         /** WhatIfRequest */
         WhatIfRequest: {
+            /** Y Years */
+            y_years?: number | null;
             /** Z Years */
             z_years?: number | null;
             /** X Years */
             x_years?: number | null;
             scenario?: components["schemas"]["ResourceScenario"] | null;
+        };
+        /** _DemoSeedResponse */
+        _DemoSeedResponse: {
+            /** Scan Ids */
+            scan_ids: string[];
+            /** Artefact Count */
+            artefact_count: number;
+            /** Already Existed */
+            already_existed: boolean;
         };
     };
     responses: never;
@@ -1166,8 +1577,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    health_ready_health_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    health_live_health_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    prometheus_metrics_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -1404,6 +1879,61 @@ export interface operations {
             };
         };
     };
+    migration_plan_api_migration_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    save_migration_work_api_migration_plan__artefact_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artefact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MigrationWorkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     scan_capabilities_api_scans_capabilities_get: {
         parameters: {
             query?: never;
@@ -1420,9 +1950,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: {
-                            [key: string]: string;
-                        }[];
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -2276,6 +2804,269 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardSummary"];
+                };
+            };
+        };
+    };
+    demo_seed_api_demo_seed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["_DemoSeedResponse"];
+                };
+            };
+        };
+    };
+    demo_seed_delete_api_demo_seed_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_artefacts_csv_api_artefacts_export_csv_get: {
+        parameters: {
+            query?: {
+                type?: string | null;
+                priority?: string | null;
+                application_id?: string | null;
+                algorithm?: string | null;
+                quantum_status?: string | null;
+                scanner?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_observed_vs_declared_protocols_api_applications__application_id__observed_vs_declared_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mosca_timeline_api_risk_mosca_timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    get_risk_heatmap_api_risk_heatmap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_dependency_graph_api_risk_dependency_graph_get: {
+        parameters: {
+            query?: {
+                application_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_hndl_artefacts_api_risk_hndl_get: {
+        parameters: {
+            query?: {
+                application_id?: string | null;
+                needs_context?: boolean;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_compliance_posture_api_risk_compliance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_algorithm_inventory_api_risk_algorithm_inventory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
                 };
             };
         };

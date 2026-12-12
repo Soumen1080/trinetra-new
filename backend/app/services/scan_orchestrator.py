@@ -315,14 +315,9 @@ def execute_scan(
             if scan is None:
                 return
 
-            prepared_target = scan.id
-            if gateway is None:
-                prepared_target = prepare_scan_target(scan)
-            else:
-                try:
-                    prepared_target = prepare_scan_target(scan)
-                except Exception:
-                    pass
+            # Injected gateways own their input fixtures. Never fetch a remote
+            # repository while replaying a recorded scan in an offline test.
+            prepared_target = prepare_scan_target(scan) if gateway is None else scan.id
 
             endpoint, scanner_kind = scanner_endpoint(ScanTargetKind(scan.target_kind))
             if gateway is None and not endpoint:
@@ -468,7 +463,7 @@ def execute_scan(
             scan.tool_versions = [item.model_dump(mode="json") for item in ingested.tools]
             scan.coverage_json = {
                 "files_discovered": None,
-                "files_scanned": None,
+                **ingested.measurements,
                 "files_skipped": None,
                 "bytes_scanned": None,
                 "skipped_components": ingested.skipped_components,

@@ -88,7 +88,11 @@ func (r *Registry) RunAll(ctx context.Context, target Target) (Result, []cbom.To
 		ran    int
 	)
 
+	selected := map[string]string{"aws":"aws-kms", "gcp":"gcp-kms", "azure":"azure-keyvault", "pkcs11":"pkcs11"}[target.Provider]
 	for _, e := range r.engines {
+		if selected != "" && e.Name() != selected {
+			continue
+		}
 		if err := e.Available(ctx, target); err != nil {
 			merged.Gaps = append(merged.Gaps, Gap{
 				Kind: "engine_unavailable",

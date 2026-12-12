@@ -5,6 +5,7 @@ import (
     "crypto/tls"
     "net"
     "runtime"
+    "strings"
     "time"
     "github.com/trinetra/cbom-go/cbom"
 )
@@ -21,6 +22,7 @@ func (TLSEngine) Scan(ctx context.Context, address string)(Result,error) {
     if err!=nil {return Result{},err}; defer conn.Close()
     state:=conn.(*tls.Conn).ConnectionState()
     observation:=cbom.Finding{AssetType:cbom.AssetProtocol,Name:"TLS",Algorithm:tls.VersionName(state.Version),
+        ParameterSet:strings.TrimPrefix(tls.VersionName(state.Version),"TLS "),
         Location:cbom.Location{Path:address},Confidence:cbom.ConfidenceHigh,IsObserved:true,
         Extra:map[string]string{"trinetra:version":tls.VersionName(state.Version)},Snippet:tls.CipherSuiteName(state.CipherSuite)}
     rows:=[]cbom.Finding{observation}

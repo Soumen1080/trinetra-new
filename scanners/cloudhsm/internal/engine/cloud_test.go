@@ -512,8 +512,8 @@ func TestUnconfiguredProvidersBecomeNamedGaps(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the scan to fail when no engine is available")
 	}
-	if len(result.Gaps) != 3 {
-		t.Fatalf("expected a gap per unavailable engine, got %d: %+v",
+	if len(result.Gaps) != 1 || !strings.Contains(result.Gaps[0].Reason, "azure-keyvault") {
+		t.Fatalf("expected only the requested Azure scope to contribute a gap, got %d: %+v",
 			len(result.Gaps), result.Gaps)
 	}
 	for _, gap := range result.Gaps {

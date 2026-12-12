@@ -3,6 +3,7 @@ package transitive
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func (c *PURLCache) Get(purl string) (cbom.Document, error) {
 	}
 
 	var doc cbom.Document
-	if err := cbom.Unmarshal(data, &doc); err != nil {
+	if err := json.Unmarshal(data, &doc); err != nil {
 		return cbom.Document{}, fmt.Errorf("unmarshal cached CBOM: %w", err)
 	}
 
@@ -105,11 +106,11 @@ func ResolveDependencies(syftCBOM cbom.Document, maxDepth int) (*DependencyTree,
 
 	// Extract PURLs from components
 	for _, comp := range syftCBOM.Components {
-		if comp.Purl != "" {
+		if comp.PURL != "" {
 			// All Syft components are direct dependencies (depth 0)
 			// Full transitive resolution would require fetching and parsing
 			// each dependency's own dependency manifest
-			tree.Dependencies[comp.Purl] = 0
+			tree.Dependencies[comp.PURL] = 0
 		}
 	}
 
@@ -125,10 +126,10 @@ func AttributeToSource(finding cbom.Finding, purl string) cbom.Finding {
 	source := extractPackageName(purl)
 	prefix := fmt.Sprintf("From dependency %s: ", source)
 
-	if finding.Note == "" {
-		finding.Note = prefix + "transitive crypto usage"
-	} else if !strings.HasPrefix(finding.Note, "From dependency") {
-		finding.Note = prefix + finding.Note
+	if finding.Snippet == "" {
+		finding.Snippet = prefix + "transitive crypto usage"
+	} else if !strings.HasPrefix(finding.Snippet, "From dependency") {
+		finding.Snippet = prefix + finding.Snippet
 	}
 
 	// Store the PURL in extra properties for traceability

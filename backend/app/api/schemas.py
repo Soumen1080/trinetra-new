@@ -94,6 +94,8 @@ class ScanCreateRequest(TrinetraModel):
 
 class ScanResponse(TrinetraModel):
     coverage: CoverageStats | None = None
+    engines: list[str] = Field(default_factory=list)
+    application_id: str | None = None
     id: str
     project_id: str | None = None
     target_kind: ScanTargetKind
@@ -130,6 +132,10 @@ class ScanProgressResponse(TrinetraModel):
 
 
 class ArtefactListItem(TrinetraModel):
+    confidentiality_years: int | None = None
+    data_classification: str | None = None
+    exposure: str | None = None
+    context_reason: str | None = None
     id: str
     scan_id: str
     application_id: str | None = None

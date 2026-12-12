@@ -103,11 +103,13 @@ class IngestResult:
         tools: list[ToolVersion],
         skipped_components: int = 0,
         gaps: list[CoverageGap] | None = None,
+        measurements: dict[str, int] | None = None,
     ) -> None:
         self.artefacts = artefacts
         self.tools = tools
         self.skipped_components = skipped_components
         self.gaps = gaps or []
+        self.measurements = measurements or {}
 
     @property
     def artefact_count(self) -> int:
@@ -171,7 +173,14 @@ def ingest_document(
     artefacts: dict[str, CryptoArtefact] = {}
     skipped = 0
     gaps: list[CoverageGap] = []
-    for prop in metadata.get("properties", []):
+    measurements = {}
+    for prop in metadata.get("properties") or []:
+        if isinstance(prop, dict) and prop.get("name") in ("trinetra:files_scanned", "trinetra:objects_inspected"):
+            value = str(prop.get("value", ""))
+            if value.isdecimal() and len(value) <= 15:
+                measurements[prop["name"].removeprefix("trinetra:")] = int(value)
+            else:
+                gaps.append(CoverageGap(kind="invalid_coverage", reason="Scanner supplied an invalid coverage count."))
         if isinstance(prop, dict) and prop.get("name") == "trinetra:coverage_gap":
             try:
                 gaps.append(CoverageGap.model_validate_json(prop["value"]))
@@ -194,18 +203,15 @@ def ingest_document(
                 scan_target=scan_target,
                 discovered_by=discovered_by,
                 observed_at=observed_at,
-                discriminator=str(index),
+                discriminator=component.get("bom-ref") or str(index),
             )
-        except Exception as exc:
+        except Exception:
             # One malformed component must not discard the rest of the
             # inventory, but the loss must be visible rather than silent.
             gaps.append(
                 CoverageGap(
                     kind="unparseable",
-                    reason=(
-                        f"component {component.get('name', index)!r} could not be "
-                        f"ingested: {exc}"
-                    ),
+                    reason=f"Component {index + 1} could not be ingested. Check its evidence and metadata.",
                 )
             )
             skipped += 1
@@ -225,6 +231,7 @@ def ingest_document(
         tools=tools,
         skipped_components=skipped,
         gaps=gaps,
+        measurements=measurements,
     )
 
 

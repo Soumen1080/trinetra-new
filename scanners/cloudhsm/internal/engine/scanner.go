@@ -60,6 +60,7 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	}
 
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
+		ObjectsInspected: &result.ObjectsInspected,
 		Gaps: result.Gaps,
 		ScanID:     req.ScanID,
 		TargetName: req.TargetReference,

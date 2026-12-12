@@ -85,6 +85,7 @@ class ArtefactCache:
             cloned = tables.Artefact(
                 id=str(uuid.uuid4()),
                 scan_id=target_scan_id,
+                inventory_key=src.inventory_key,
                 application_id=src.application_id,
                 type=src.type,
                 name=src.name,
