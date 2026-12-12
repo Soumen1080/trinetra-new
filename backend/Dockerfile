@@ -29,7 +29,7 @@ COPY docker-entrypoint.sh /docker-entrypoint.sh
 
 # Create data directory for SQLite & reports
 RUN mkdir -p /data/reports && \
-    chmod +x /docker-entrypoint.sh
+    sed -i 's/\r$//' /docker-entrypoint.sh && chmod +x /docker-entrypoint.sh
 
 ENV PYTHONUNBUFFERED=1
 ENV TRINETRA_DATABASE_URL="sqlite:////data/trinetra.db"

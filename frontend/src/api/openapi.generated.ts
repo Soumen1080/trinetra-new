@@ -778,7 +778,7 @@ export interface paths {
         };
         /**
          * Get Hndl Artefacts
-         * @description Findings exposed to Harvest Now, Decrypt Later (HNDL) risk.
+         * @description Separate confirmed key establishment from observations requiring owner review.
          */
         get: operations["get_hndl_artefacts_api_risk_hndl_get"];
         put?: never;
@@ -1046,6 +1046,8 @@ export interface components {
          * @description How much of the target was actually inspected.
          */
         CoverageStats: {
+            /** Resolved Revision */
+            resolved_revision?: string | null;
             /** Files Discovered */
             files_discovered?: number | null;
             /** Files Scanned */

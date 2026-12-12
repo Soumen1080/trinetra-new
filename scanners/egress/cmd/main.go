@@ -1,6 +1,6 @@
 // Command scanner-egress is Trinetra's live TLS/SSH observation service.
 //
-// It discovers protocol versions, cipher suites and certificate key types by
+// It discovers negotiated TLS settings and presented SSH host key types by
 // connecting to live endpoints. This is the fourth scanner service, on
 // `scanner-egress` rather than `scanner-internal`, because it needs outbound
 // network access — a different blast radius.
@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -45,8 +46,16 @@ func run() error {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
+	var roots *x509.CertPool
+	if ca := os.Getenv("TRINETRA_TLS_CA_FILE"); ca != "" {
+		roots = x509.NewCertPool()
+		pem, err := os.ReadFile(ca)
+		if err != nil || !roots.AppendCertsFromPEM(pem) {
+			return fmt.Errorf("configured TLS trust bundle is invalid")
+		}
+	}
 	registry := engine.NewRegistry(
-		engine.TLSEngine{},
+		engine.TLSEngine{Roots: roots},
 		engine.SSHEngine{},
 	)
 
@@ -67,7 +76,7 @@ func run() error {
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token: token, ReadyEngines:[]string{"tls","ssh"},
+		Token: token, ReadyEngines: []string{"tls", "ssh"},
 		ScannerName:    "egress",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

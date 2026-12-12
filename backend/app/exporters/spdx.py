@@ -57,6 +57,11 @@ def export_spdx(
         "@id": doc_id,
         "name": f"Trinetra CBOM — {scan_result.target.identifier}",
         "creationInfo": creation_info,
+        "comment": " | ".join([
+            f"Scan {scan_result.status.value}",
+            f"Coverage {scan_result.coverage.model_dump_json()}",
+            *(error.message for error in scan_result.errors),
+        ]),
         "element": [],
         "rootElement": [doc_id],
     }

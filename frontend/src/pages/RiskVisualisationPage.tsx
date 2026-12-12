@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useApi } from "../hooks/useApi";
@@ -12,12 +12,7 @@ import { DependencyGraph } from "../components/DependencyGraph";
 import { HndlView } from "../components/HndlView";
 import { CertLifecycle } from "../components/CertLifecycle";
 import { AlgorithmInventory } from "../components/AlgorithmInventory";
-import type {
-  HeatmapData,
-  DependencyGraph as DependencyGraphType,
-  Artefact,
-  AlgorithmBucket,
-} from "../api/client";
+
 
 const TABS = [
   { id: "timeline", label: "Mosca Timeline", badge: "10.1" },
@@ -29,58 +24,6 @@ const TABS = [
 ] as const;
 
 type TabId = typeof TABS[number]["id"];
-
-// Fallback demo data to ensure visualisations render gracefully even without backend
-const FALLBACK_HEATMAP: HeatmapData = {
-  total: 48,
-  cells: [
-    { criticality_bin: 4, vuln_bin: 4, count: 8, application_ids: ["app-1", "app-2"] },
-    { criticality_bin: 4, vuln_bin: 3, count: 5, application_ids: ["app-1"] },
-    { criticality_bin: 3, vuln_bin: 4, count: 6, application_ids: ["app-4"] },
-    { criticality_bin: 3, vuln_bin: 3, count: 7, application_ids: ["app-3"] },
-    { criticality_bin: 2, vuln_bin: 3, count: 4, application_ids: ["app-5"] },
-    { criticality_bin: 2, vuln_bin: 2, count: 6, application_ids: ["app-5"] },
-    { criticality_bin: 1, vuln_bin: 1, count: 5, application_ids: ["app-6"] },
-    { criticality_bin: 1, vuln_bin: 0, count: 7, application_ids: ["app-6"] },
-  ],
-};
-
-const FALLBACK_GRAPH: DependencyGraphType = {
-  nodes: [
-    { id: "app-payment", label: "Payment Gateway", type: "application", priority: "P0", artefact_count: 14 },
-    { id: "app-auth", label: "Auth Service", type: "application", priority: "P0", artefact_count: 18 },
-    { id: "app-edge", label: "Edge Ingress", type: "application", priority: "P1", artefact_count: 9 },
-    { id: "lib-openssl", label: "OpenSSL 3.0", type: "library", priority: "P0" },
-    { id: "lib-bouncycastle", label: "BouncyCastle 1.70", type: "library", priority: "P1" },
-    { id: "algo-rsa", label: "RSA-2048", type: "algorithm", priority: "P0" },
-    { id: "algo-ecdsa", label: "ECDSA-P256", type: "algorithm", priority: "P0" },
-    { id: "algo-aes", label: "AES-256-GCM", type: "algorithm", priority: "none" },
-    { id: "algo-mlkem", label: "ML-KEM-768", type: "algorithm", priority: "none" },
-  ],
-  edges: [
-    { source: "app-payment", target: "lib-openssl", label: "links" },
-    { source: "app-payment", target: "algo-rsa", label: "uses" },
-    { source: "app-auth", target: "lib-bouncycastle", label: "links" },
-    { source: "app-auth", target: "algo-ecdsa", label: "uses" },
-    { source: "app-edge", target: "lib-openssl", label: "links" },
-    { source: "lib-openssl", target: "algo-rsa", label: "implements" },
-    { source: "lib-openssl", target: "algo-aes", label: "implements" },
-    { source: "lib-bouncycastle", target: "algo-ecdsa", label: "implements" },
-    { source: "lib-bouncycastle", target: "algo-mlkem", label: "implements" },
-  ],
-};
-
-const FALLBACK_ALGORITHMS: AlgorithmBucket[] = [
-  { algorithm: "RSA", key_size: 2048, count: 18, quantum_safe: false, priority: "P0" },
-  { algorithm: "ECDSA", key_size: 256, count: 14, quantum_safe: false, priority: "P0" },
-  { algorithm: "ECDHE", key_size: 256, count: 11, quantum_safe: false, priority: "P0" },
-  { algorithm: "RSA", key_size: 4096, count: 6, quantum_safe: false, priority: "P1" },
-  { algorithm: "DH", key_size: 2048, count: 4, quantum_safe: false, priority: "P1" },
-  { algorithm: "AES", mode: "GCM", key_size: 256, count: 24, quantum_safe: true, priority: "none" },
-  { algorithm: "ML-KEM", key_size: 768, count: 5, quantum_safe: true, priority: "none" },
-  { algorithm: "ML-DSA", key_size: 65, count: 3, quantum_safe: true, priority: "none" },
-  { algorithm: "SHA-256", count: 32, quantum_safe: true, priority: "none" },
-];
 
 export function RiskVisualisationPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -99,58 +42,15 @@ export function RiskVisualisationPage() {
     queryFn: api.mosca_timeline,
   });
 
-  const heatmapQuery = useQuery({
-    queryKey: ["risk", "heatmap", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.heatmap();
-        return res && res.cells && res.cells.length > 0 ? res : FALLBACK_HEATMAP;
-      } catch {
-        return FALLBACK_HEATMAP;
-      }
-    },
-  });
-
-  const graphQuery = useQuery({
-    queryKey: ["risk", "dependency-graph", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.dependency_graph();
-        return res && res.nodes && res.nodes.length > 0 ? res : FALLBACK_GRAPH;
-      } catch {
-        return FALLBACK_GRAPH;
-      }
-    },
-  });
-
+  const [review, setReview] = useState(false);
+  const heatmapQuery = useQuery({queryKey: ["risk", "heatmap", project?.id], queryFn: () => api.heatmap()});
+  const graphQuery = useQuery({queryKey: ["risk", "dependency-graph", project?.id], queryFn: () => api.dependency_graph()});
   const hndlQuery = useQuery({
-    queryKey: ["risk", "hndl", project?.id],
-    queryFn: async () => (await api.hndl()).items,
+    queryKey: ["risk", "hndl", project?.id, review],
+    queryFn: async () => (await api.hndl({needs_context: String(review), limit: 500})).items,
   });
-
-  const certsQuery = useQuery({
-    queryKey: ["risk", "certificates", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.certificates();
-        return res.items;
-      } catch {
-        return [];
-      }
-    },
-  });
-
-  const algosQuery = useQuery({
-    queryKey: ["risk", "algorithm-inventory", project?.id],
-    queryFn: async () => {
-      try {
-        const res = await api.algorithm_inventory();
-        return res && res.length > 0 ? res : FALLBACK_ALGORITHMS;
-      } catch {
-        return FALLBACK_ALGORITHMS;
-      }
-    },
-  });
+  const certsQuery = useQuery({queryKey: ["risk", "certificates", project?.id], queryFn: async () => (await api.certificates()).items});
+  const algosQuery = useQuery({queryKey: ["risk", "algorithm-inventory", project?.id], queryFn: () => api.algorithm_inventory()});
 
   return (
     <Page
@@ -187,38 +87,43 @@ export function RiskVisualisationPage() {
           />
         )}
 
-        {currentTab === "heatmap" && (
+        {currentTab === "heatmap" && heatmapQuery.isError && <ErrorState error={heatmapQuery.error} retry={() => void heatmapQuery.refetch()} />}
+        {currentTab === "heatmap" && !heatmapQuery.isError && (
           <RiskHeatmap
-            data={heatmapQuery.data ?? FALLBACK_HEATMAP}
+            data={heatmapQuery.data ?? { cells: [], total: 0 }}
             loading={heatmapQuery.isPending}
           />
         )}
 
-        {currentTab === "graph" && (
+        {currentTab === "graph" && graphQuery.isError && <ErrorState error={graphQuery.error} retry={() => void graphQuery.refetch()} />}
+        {currentTab === "graph" && !graphQuery.isError && (
           <DependencyGraph
-            data={graphQuery.data ?? FALLBACK_GRAPH}
+            data={graphQuery.data ?? { nodes: [], edges: [] }}
             loading={graphQuery.isPending}
           />
         )}
 
+        {currentTab === "hndl" && <label><input type="checkbox" checked={review} onChange={e => setReview(e.target.checked)} /> Review missing purpose or confidentiality context</label>}
         {currentTab === "hndl" && hndlQuery.isError && <ErrorState error={hndlQuery.error} retry={() => void hndlQuery.refetch()} />}
         {currentTab === "hndl" && !hndlQuery.isError && (
-          <HndlView
+          <HndlView review={review}
             items={hndlQuery.data ?? []}
             loading={hndlQuery.isPending}
           />
         )}
 
-        {currentTab === "certs" && (
+        {currentTab === "certs" && certsQuery.isError && <ErrorState error={certsQuery.error} retry={() => void certsQuery.refetch()} />}
+        {currentTab === "certs" && !certsQuery.isError && (
           <CertLifecycle
             certificates={certsQuery.data ?? []}
             loading={certsQuery.isPending}
           />
         )}
 
-        {currentTab === "algorithms" && (
+        {currentTab === "algorithms" && algosQuery.isError && <ErrorState error={algosQuery.error} retry={() => void algosQuery.refetch()} />}
+        {currentTab === "algorithms" && !algosQuery.isError && (
           <AlgorithmInventory
-            data={algosQuery.data ?? FALLBACK_ALGORITHMS}
+            data={algosQuery.data ?? []}
             loading={algosQuery.isPending}
           />
         )}

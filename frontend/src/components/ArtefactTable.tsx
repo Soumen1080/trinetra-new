@@ -139,7 +139,7 @@ export function ArtefactTable({
                   <small className="row-meta">
                     <span className="row-meta-type">{titleCase(row.type)}</span>
                     <span className="row-meta-sep">·</span>
-                    <span className="row-meta-algo">{row.algorithm || "Algorithm unknown"}</span>
+                    <span className="row-meta-algo">{row.algorithm || "Algorithm unknown"} · {row.key_size_bits == null ? "Key size unobserved" : row.key_size_bits + " bits"}</span>
                   </small>
                 </span>
               </span>

@@ -93,8 +93,8 @@ type osvOutput struct {
 }
 
 type osvResult struct {
-	Source  string            `json:"source"`
-	Package osvPackage        `json:"package"`
+	Source  string             `json:"source"`
+	Package osvPackage         `json:"package"`
 	Vulns   []osvVulnerability `json:"vulnerabilities"`
 }
 
@@ -171,11 +171,11 @@ func (e *OSVEngine) convertOSVFinding(result osvResult, vuln osvVulnerability, r
 	// CVE findings are a special type - they're not crypto findings per se,
 	// but dependency vulnerabilities. We'll use a custom asset type or note field.
 	return cbom.Finding{
-		AssetType: cbom.AssetLibrary, // The vulnerable component is a library
-		Name:      result.Package.Name,
-		Location: cbom.Location{Path: relPath},
-		Snippet:   vuln.ID, // Store CVE ID in snippet
-		Extra: map[string]string{"trinetra:advisory": note},
+		AssetType:  cbom.AssetLibrary, // The vulnerable component is a library
+		Name:       result.Package.Name,
+		Location:   cbom.Location{Path: relPath},
+		Snippet:    vuln.ID, // Store CVE ID in snippet
+		Extra:      map[string]string{"trinetra:advisory": note},
 		Confidence: cbom.ConfidenceHigh, // OSV data is authoritative
 		// We don't set Algorithm here because this is a CVE, not a crypto usage
 		// The CVE ID is stored in Snippet for later filtering/display
@@ -187,8 +187,8 @@ func isOSVExpectedError(output []byte) bool {
 	// This is expected and not an error condition for us
 	outStr := string(output)
 	return len(output) > 0 && (
-		// Common expected messages
-		containsAny(outStr, "vulnerabilities found", "Scanned", "packages"))
+	// Common expected messages
+	containsAny(outStr, "vulnerabilities found", "Scanned", "packages"))
 }
 
 func containsAny(s string, substrs ...string) bool {

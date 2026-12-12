@@ -18,7 +18,6 @@ from app.schemas.artefact import (
     AlgorithmDetail,
     CertificateDetail,
     CryptoArtefact,
-    KeyDetail,
 )
 from app.schemas.recommendation import PqcRecommendation
 from app.schemas.risk import RiskAssessment
@@ -46,11 +45,16 @@ COLUMNS: list[str] = [
     "assessment_status",
     "mosca_urgent",
     "mosca_shortfall_years",
-    "mosca_deadline_year",
+    "resource_model_deadline_year",
+    "x_confidentiality_years",
+    "y_migration_years",
+    "z_assumed_horizon_years",
+    "z_basis",
     "recommended_algorithm",
     "recommended_parameter_set",
     "is_hybrid",
     "migration_wave",
+    "scan_id", "scan_status", "files_scanned", "objects_inspected", "coverage_notes", "resolved_revision",
 ]
 
 
@@ -88,7 +92,7 @@ def _flatten_artefact(
         "asset_type": artefact.asset_type.value,
         "algorithm": artefact.algorithm or "",
         "primitive": artefact.primitive.value if artefact.primitive else "",
-        "key_size_bits": key_size or "",
+        "key_size_bits": key_size or "unobserved",
         "mode": mode or "",
         "padding": padding or "",
         "curve": curve or "",
@@ -126,7 +130,10 @@ def _flatten_artefact(
             if assessment.mosca.shortfall_years is not None
             else ""
         )
-        row["mosca_deadline_year"] = (
+        row.update(x_confidentiality_years=assessment.mosca.x_years,
+                   y_migration_years=assessment.mosca.y_years,
+                   z_assumed_horizon_years=assessment.mosca.z_years, z_basis=assessment.mosca.z_basis.value)
+        row["resource_model_deadline_year"] = (
             assessment.resource.migration_deadline_year
             if assessment.resource.migration_deadline_year is not None
             else ""
@@ -162,7 +169,21 @@ def _build_rows(
             else None
         )
         rows.append(_flatten_artefact(artefact, assessment, rec))
+    for row in rows:
+        row.update(_coverage(scan_result))
     return rows
+
+
+def _coverage(scan: ScanResult) -> dict[str, Any]:
+    cov = scan.coverage
+    notes = [f"{gap.path or 'Scan'} — {gap.reason} ({gap.count})" for gap in cov.gaps]
+    notes.extend(error.message for error in scan.errors)
+    if not scan.artefacts:
+        notes.append("No assets observed. Check scope and coverage before drawing conclusions.")
+    return dict(scan_id=scan.scan_id, scan_status=scan.status.value,
+        files_scanned=cov.files_scanned if cov.files_scanned is not None else "unmeasured",
+        objects_inspected=cov.objects_inspected if cov.objects_inspected is not None else "unmeasured",
+        coverage_notes=" | ".join(notes), resolved_revision=cov.resolved_revision or "")
 
 
 def export_csv(
@@ -178,7 +199,7 @@ def export_csv(
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=COLUMNS, extrasaction="ignore")
     writer.writeheader()
-    for row in rows:
+    for row in rows or [_coverage(scan_result)]:
         writer.writerow(row)
     return buf.getvalue()
 
@@ -297,6 +318,9 @@ def export_excel(
         summary.cell(row=row_offset + i, column=1, value=priority)
         summary.cell(row=row_offset + i, column=2, value=count)
 
+    coverage = wb.create_sheet("Coverage")
+    for field, value in _coverage(scan_result).items():
+        coverage.append([field, value])
     # Write to bytes
     buf = io.BytesIO()
     wb.save(buf)

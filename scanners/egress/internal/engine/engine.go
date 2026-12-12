@@ -8,7 +8,7 @@ package engine
 import (
 	"context"
 	"fmt"
- "strings"
+	"strings"
 
 	"github.com/trinetra/cbom-go/cbom"
 )
@@ -65,11 +65,13 @@ func (r *Registry) RunAll(ctx context.Context, endpoint string) (Result, []cbom.
 	)
 
 	for _, e := range r.engines {
-        address, matches := strings.CutPrefix(endpoint, e.Name()+"://")
-        if !matches {continue}
+		address, matches := strings.CutPrefix(endpoint, e.Name()+"://")
+		if !matches {
+			continue
+		}
 		if err := e.Available(ctx); err != nil {
 			merged.Gaps = append(merged.Gaps, Gap{
-				Kind: "engine_unavailable",
+				Kind:   "engine_unavailable",
 				Reason: fmt.Sprintf("%s is not available: %v", e.Name(), err),
 				Count:  1,
 			})
@@ -80,10 +82,10 @@ func (r *Registry) RunAll(ctx context.Context, endpoint string) (Result, []cbom.
 		if err != nil {
 			// One engine failing must not discard what the others found.
 			merged.Gaps = append(merged.Gaps, Gap{
-				Kind:     "engine_failed",
-				Path: endpoint,
-				Reason:   fmt.Sprintf("%s failed: %v", e.Name(), err),
-				Count:    1,
+				Kind:   "engine_failed",
+				Path:   endpoint,
+				Reason: fmt.Sprintf("%s failed: %v", e.Name(), err),
+				Count:  1,
 			})
 			continue
 		}

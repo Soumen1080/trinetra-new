@@ -24,7 +24,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-DEFAULT_URL = "postgresql+psycopg://trinetra:trinetra@localhost:5433/trinetra"
+DEFAULT_URL = "sqlite:///./trinetra.db"
 
 #: Precedence: a URL set programmatically by the caller (the test suite does
 #: this) wins, then the environment, then the development default. The

@@ -25,10 +25,10 @@ scanners/
     cmd/                  the service binary
     cmd/gencbom/          regenerates the golden cloud/HSM CBOM
   egress/                 the live TLS/SSH observation service (Phase 11A)
-    internal/engine/      testssl.sh and SSH probe engines
+    internal/engine/      verified TLS and SSH host-key observation engines
     cmd/                  the service binary
   binary/                 the binary analysis service (Phase 11B)
-    internal/engine/      Ghidra, OSV-Scanner, Presidio engines
+    internal/engine/      ELF/PE imports, optional Ghidra, OSV-Scanner and Presidio engines
     cmd/                  the service binary
     scripts/              Ghidra CryptoDetector script
 ```
@@ -76,13 +76,14 @@ source of evidence, never a source of verdicts.**
 
 | Engine | Covers | Status |
 |---|---|---|
-| `TestSSLEngine` | Live TLS protocol versions, cipher suites, certificate keys, hybrid PQC KEX | Working (set `TRINETRA_TESTSSL_BINARY`) |
-| `SSHEngine` | SSH host keys, KEX algorithms, MAC algorithms | Working (built-in) |
+| `TLSEngine` | One verified handshake, TLS version, cipher suite and negotiated group when available | Built in. Use system trust or mount a private CA bundle and set `TRINETRA_TLS_CA_FILE` inside this service. |
+| `SSHEngine` | Presented host key type only | Stops before authentication. Host identity, KEX, MACs and PQC compatibility remain unverified. |
 
 **Binary scanner (Phase 11B):**
 
 | Engine | Covers | Status |
 |---|---|---|
+| `ImportEngine` | Selected ELF/PE dynamic imports | Built in. Cannot resolve static or indirect use. |
 | `GhidraEngine` | Crypto constants (AES S-box, SHA IVs, MD5/DES tables) and API calls in stripped binaries | Set `TRINETRA_GHIDRA_BINARY` + script path |
 | `OSVEngine` | CVE detection in dependencies | Set `TRINETRA_OSV_BINARY` |
 | `PresidioEngine` | NER-based PII detection (SSN, credit cards, names, etc.) | Set `TRINETRA_PRESIDIO_URL` |
@@ -100,7 +101,7 @@ a human first. **SigV4 is implemented in one file rather than pulling the AWS
 SDK**: three read-only calls do not justify that dependency tree in a service
 that must be vendorable for an air-gapped install.
 
-Engines are **composed, not chosen**: the scanner runs every available engine and
+Each scanner runs the applicable engines for the requested input and
 merges their findings, because a CBOMkit hit and a Semgrep taint path about the
 same call site are complementary evidence rather than duplicates. Where both
 resolve the same site, the record that actually observed a key size wins the
@@ -116,13 +117,13 @@ has to be able to see that.
 server (Postgres + Quarkus + Vue) — neither is a scanner binary. The adapter is
 written and tested against recorded CBOMkit output, so it activates by
 configuration wherever a JRE and a CLI entry point exist, and a deployment
-without one still gets a complete Semgrep inventory.
+without one still gets a Semgrep inventory with a CBOMkit coverage gap.
 
 ## Running
 
 ```sh
 # Tests (no external services required)
-go test ./cbom-go/... ./source/... ./container/... ./cloudhsm/...
+go test ./cbom-go/... ./source/... ./container/... ./cloudhsm/... ./binary/... ./egress/...
 
 # Rule-pack lint — enforces the two load-bearing rule constraints
 python ../scripts/lint_rules.py ../rules

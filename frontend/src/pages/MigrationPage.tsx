@@ -71,6 +71,7 @@ export function MigrationPage() {
       <div className="vis-tab-content">
         {currentTab === "planner" && <ProjectMigrationPlan key={project?.id} />}
 
+        {["recommendations", "report"].includes(currentTab) && <p role="note">Sample data for illustration. Use the planner for project work and the scan page for evidence exports.</p>}
         {currentTab === "recommendations" && <RecommendationWorkspace />}
 
         {currentTab === "whatif" && <><p>Illustrative workload simulation. Use an individual finding’s what-if assessment for project evidence.</p><WhatIfSimulator /></>}

@@ -186,26 +186,26 @@ func (e *GhidraEngine) convertGhidraFinding(gf ghidraFinding, binaryPath string)
 	switch gf.Type {
 	case "constant":
 		return &cbom.Finding{
-			AssetType:  cbom.AssetAlgorithm,
-			Primitive:  determinePrimitive(gf.Algorithm),
-			Name:       fmt.Sprintf("%s constant", gf.Algorithm),
-			Algorithm:  gf.Algorithm,
-			KeySizeBits:    intPtrIfNonZero(gf.KeySize),
-			Location: cbom.Location{Path: location},
-			Snippet:    truncateHex(gf.Value),
+			AssetType:   cbom.AssetAlgorithm,
+			Primitive:   determinePrimitive(gf.Algorithm),
+			Name:        fmt.Sprintf("%s constant", gf.Algorithm),
+			Algorithm:   gf.Algorithm,
+			KeySizeBits: intPtrIfNonZero(gf.KeySize),
+			Location:    cbom.Location{Path: location},
+			Snippet:     truncateHex(gf.Value),
 
 			Confidence: cbom.ConfidenceMedium, // Constants are indicators, not proof
 		}
 
 	case "api_call":
 		return &cbom.Finding{
-			AssetType:  cbom.AssetAlgorithm,
-			Primitive:  determinePrimitive(gf.Algorithm),
-			Name:       gf.Value, // Function name
-			Algorithm:  gf.Algorithm,
-			KeySizeBits:    intPtrIfNonZero(gf.KeySize),
-			Location: cbom.Location{Path: location},
-			Snippet:    fmt.Sprintf("call to %s", gf.Value),
+			AssetType:   cbom.AssetAlgorithm,
+			Primitive:   determinePrimitive(gf.Algorithm),
+			Name:        gf.Value, // Function name
+			Algorithm:   gf.Algorithm,
+			KeySizeBits: intPtrIfNonZero(gf.KeySize),
+			Location:    cbom.Location{Path: location},
+			Snippet:     fmt.Sprintf("call to %s", gf.Value),
 
 			Confidence: cbom.ConfidenceHigh,
 		}
@@ -213,10 +213,10 @@ func (e *GhidraEngine) convertGhidraFinding(gf ghidraFinding, binaryPath string)
 	case "library":
 		// Linked crypto library
 		return &cbom.Finding{
-			AssetType:  cbom.AssetLibrary,
-			Name:       gf.Value, // Library name
-			Location: cbom.Location{Path: filepath.Base(binaryPath)},
-			Snippet:    fmt.Sprintf("linked: %s", gf.Value),
+			AssetType: cbom.AssetLibrary,
+			Name:      gf.Value, // Library name
+			Location:  cbom.Location{Path: filepath.Base(binaryPath)},
+			Snippet:   fmt.Sprintf("linked: %s", gf.Value),
 
 			Confidence: cbom.ConfidenceHigh,
 			// Libraries never carry an algorithm (invariant)

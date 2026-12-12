@@ -30,6 +30,8 @@ function Item({item}: {item: PlanItem}) {
   return <details className="panel">
     <summary>{item.wave ? `Wave ${item.wave}` : "Manual sequencing"} · {item.name} · {item.status}</summary>
     <Link to={`/artefacts/${item.artefact_id}`}>Finding and assessment</Link>
+    <p><Link to={`/scans/${item.source_scan_id}`}>Source scan</Link>
+      {item.followup_scan_id && <> · <Link to={`/scans/${item.followup_scan_id}`}>Follow-up scan</Link></>}</p>
     <p>Purpose: {item.purpose.join(", ") || "Unobserved"}</p>
     {item.dependencies.map(id => <p key={id}>Prerequisite: <Link to={`/artefacts/${id}`}>{id}</Link></p>)}
     <form onSubmit={submit}>

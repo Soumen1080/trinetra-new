@@ -218,7 +218,10 @@ def create_app(
             content={
                 "code": "VALIDATION_ERROR",
                 "message": "Request validation failed.",
-                "details": error.errors(),
+                "details": [
+                    {key: issue[key] for key in ("loc", "msg", "type") if key in issue}
+                    for issue in error.errors()
+                ],
             },
         )
         if hasattr(request.state, "request_id"):

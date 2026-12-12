@@ -171,9 +171,9 @@ type ScanBudget struct {
 // NewScanBudget creates a default budget for transitive scanning.
 func NewScanBudget() *ScanBudget {
 	return &ScanBudget{
-		MaxDependencies: 50,   // Reasonable default
-		MaxDepth:        2,    // Direct + one level of transitive
-		TimeoutSeconds:  300,  // 5 minutes per dependency
+		MaxDependencies: 50,  // Reasonable default
+		MaxDepth:        2,   // Direct + one level of transitive
+		TimeoutSeconds:  300, // 5 minutes per dependency
 		Scanned:         0,
 		Exceeded:        false,
 	}

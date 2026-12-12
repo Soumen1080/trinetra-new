@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 
@@ -90,8 +91,15 @@ func run() error {
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token:          token,
-		ReadyEngines:   ready,
+		Token:        token,
+		ReadyEngines: ready,
+		CheckEngine: func(name string) bool {
+			if name != "syft" {
+				return true
+			}
+			_, err := exec.LookPath("syft")
+			return err == nil
+		},
 		ScannerName:    "container",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

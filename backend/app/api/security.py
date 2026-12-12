@@ -26,13 +26,16 @@ _SCRYPT_P = 1
 TOKEN_ALGORITHM = "HS256"
 
 
+_DEV_JWT_SECRET = secrets.token_urlsafe(48)
+
+
 def _jwt_secret() -> str:
     secret = os.getenv("TRINETRA_JWT_SECRET")
     if secret:
         return secret
     # Development/test fallback. Deployments must set a stable secret or every
     # restart invalidates existing tokens, which is safer than a hard-coded one.
-    return "trinetra-development-secret-change-before-production"
+    return _DEV_JWT_SECRET
 
 
 def hash_password(password: str) -> str:

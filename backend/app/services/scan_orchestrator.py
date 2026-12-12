@@ -16,8 +16,6 @@ import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from urllib.parse import urlsplit
-from app.services.scanner_registry import scanner_endpoint, cloud_engine, network_targets
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -25,45 +23,36 @@ from urllib.request import Request, urlopen
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-logger = logging.getLogger(__name__)
-
 from app.engines.final_risk_engine import (
-    RiskSettings,
-    classify_risk,
-    _security_token,
     _effective_quantum_vulnerability,
+    _security_token,
+    classify_risk,
 )
 from app.engines.profiles.loader import load_pqc_evidence_profile, load_risk_profiles
-from app.engines.recommendation_engine import (
-    recommend_replacement,
-    recommendation_id_for_assessment,
-)
 from app.models import tables
 from app.models.base import utcnow
 from app.models.enums import (
     AssetType,
-    BusinessCriticality,
-    DataClassification,
-    ExposureLevel,
     ProvenanceTier,
     QuantumVulnerability,
-    ScannerKind,
     ScanStatus,
     ScanTargetKind,
 )
-from app.repositories import append_assessment, append_recommendation, record_progress
-from app.schemas.common import Provenance
+from app.repositories import append_assessment, record_progress
 from app.schemas.context import ArtefactContext
 from app.schemas.mapping import (
     artefact_to_row,
     context_from_row,
     context_to_row,
 )
-from app.schemas.recommendation import RecommendationContext, RecommendationRequirements
+from app.schemas.scan import CoverageGap
 from app.services.cache import ArtefactCache, compute_content_hash
-from app.services.cbom_ingest import CBOMValidationError, ingest_document
+from app.services.cbom_ingest import ingest_document
 from app.services.observability import metrics
-from app.services.security import sanitize_evidence_snippet
+from app.services.risk_assessment import current_settings, record_recommendation
+from app.services.scanner_registry import cloud_engine, network_targets, scanner_endpoint, valid_git_url
+
+logger = logging.getLogger(__name__)
 
 
 class QueueUnavailableError(RuntimeError):
@@ -163,7 +152,12 @@ def publish_progress(
 def _resolve_local_path(raw_path: str) -> Path:
     setting = os.getenv("TRINETRA_LOCAL_ROOT")
     relative = Path(raw_path)
-    if not setting or not raw_path or relative.is_absolute() or PureWindowsPath(raw_path).anchor:
+    if (
+        not setting
+        or not raw_path
+        or relative.is_absolute()
+        or PureWindowsPath(raw_path).anchor
+    ):
         raise ValueError("Use a path relative to the configured scan input root.")
     root = Path(setting).resolve(strict=True)
     path = (root / relative).resolve(strict=True)
@@ -174,12 +168,17 @@ def _resolve_local_path(raw_path: str) -> Path:
 
 def _copy_directory(src: Path, dest: Path) -> None:
     def ignored(directory, names):
-        excluded = shutil.ignore_patterns(".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build")(directory, names)
+        excluded = shutil.ignore_patterns(
+            ".git", "node_modules", ".venv", "__pycache__", ".next", "dist", "build"
+        )(directory, names)
         for name in set(names) - excluded:
             entry = Path(directory, name)
             if entry.is_symlink() or not entry.resolve(strict=True).is_relative_to(src):
-                raise ValueError("The input contains a linked path. Stage a self-contained copy.")
+                raise ValueError(
+                    "The input contains a linked path. Stage a self-contained copy."
+                )
         return excluded
+
     shutil.copytree(src, dest, dirs_exist_ok=True, ignore=ignored)
 
 
@@ -194,7 +193,9 @@ def prepare_scan_target(scan: tables.Scan) -> str:
         if identifier not in network_targets():
             raise ValueError("Endpoint is outside the approved inventory.")
         return identifier
-    if kind == ScanTargetKind.CONTAINER_IMAGE:
+    if kind == ScanTargetKind.CONTAINER_IMAGE and identifier.startswith("directory:"):
+        identifier = identifier.removeprefix("directory:")
+    elif kind == ScanTargetKind.CONTAINER_IMAGE:
         if not re.fullmatch(r"[\w][\w./:@-]*", identifier) or ".." in identifier:
             raise ValueError("Provide a registry image name with its tag or digest.")
         return "image:" + identifier
@@ -205,23 +206,39 @@ def prepare_scan_target(scan: tables.Scan) -> str:
     if dest.is_symlink() or dest.resolve().parent != root:
         raise ValueError("Invalid staging location.")
     if kind == ScanTargetKind.GIT_REPOSITORY:
-        url = urlsplit(identifier)
-        if url.scheme != "https" or not url.hostname or url.username or url.password:
-            raise ValueError("Provide an HTTPS repository URL without embedded credentials.")
+        if not valid_git_url(identifier):
+            raise ValueError(
+                "Provide an HTTPS repository URL without embedded credentials."
+            )
         ref = scan.target_reference or "HEAD"
         if ref.startswith("-") or any(c.isspace() for c in ref):
             raise ValueError("Invalid Git reference.")
         dest.mkdir(exist_ok=True)
-        for args in (["init", "--quiet"], ["fetch", "--depth", "1", "--", identifier, ref],
-                     ["checkout", "--detach", "--force", "FETCH_HEAD"]):
-            result = subprocess.run(["git", "-C", str(dest), *args], capture_output=True,
-                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}, timeout=600)
+        for args in (
+            ["init", "--quiet"],
+            ["fetch", "--depth", "1", "--", identifier, ref],
+            ["checkout", "--detach", "--force", "FETCH_HEAD"],
+            ["rev-parse", "HEAD"],
+        ):
+            result = subprocess.run(
+                ["git", "-C", str(dest), *args],
+                capture_output=True,
+                env={
+                    **os.environ,
+                    "GIT_TERMINAL_PROMPT": "0",
+                    "GIT_ALLOW_PROTOCOL": "https",
+                },
+                timeout=600,
+            )
             if result.returncode:
-                raise RuntimeError("Requested Git repository or revision could not be staged.")
+                raise RuntimeError("GIT_CLONE_FAILED")
+        scan.coverage_json = {"resolved_revision": result.stdout.decode("ascii").strip()}
     else:
         src = _resolve_local_path(identifier)
         if dest.is_relative_to(src):
             raise ValueError("The staging directory must be outside the input tree.")
+        if kind == ScanTargetKind.CONTAINER_IMAGE and not src.is_dir():
+            raise ValueError("Stage a directory for an unpacked deployment.")
         if kind == ScanTargetKind.BINARY_FILE and not src.is_file():
             raise ValueError("Select a binary file inside the input root.")
         if src.is_file():
@@ -241,6 +258,52 @@ def _artifact_path(reference: str) -> Path:
     except ValueError as error:
         raise RuntimeError("INVALID_ARTIFACT_REFERENCE") from error
     return candidate
+
+
+def _context_for_scan(
+    session: Session, scan: tables.Scan, row: tables.Artefact
+) -> ArtefactContext:
+    """Carry owner edits forward only for the same project, target and finding."""
+    prior = session.scalar(
+        select(tables.ArtefactContext)
+        .join(tables.Artefact)
+        .join(tables.Scan)
+        .where(
+            tables.Scan.project_id == scan.project_id,
+            tables.Scan.id != scan.id,
+            tables.Artefact.inventory_key == row.inventory_key,
+            tables.Scan.created_at < scan.created_at,
+        )
+        .order_by(tables.Scan.created_at.desc())
+        .limit(1)
+    )
+    ctx = ArtefactContext(artefact_id=row.id, application_id=scan.application_id)
+    if scan.application_id:
+        app = session.get(tables.Application, scan.application_id)
+        if app and app.project_id == scan.project_id:
+            ctx = ArtefactContext(
+                artefact_id=row.id,
+                application_id=app.id,
+                business_criticality=app.business_criticality,
+                exposure=app.exposure,
+                data_classification=app.data_classification,
+                migration_time_years=app.migration_time_years,
+                provenance=app.provenance_json or {},
+            )
+    if prior:
+        original = context_from_row(prior)
+        for field, prov in original.provenance.items():
+            if (
+                prov.tier == ProvenanceTier.USER
+                and prov.source_detail == "api_context_update"
+            ):
+                setattr(ctx, field, getattr(original, field))
+                ctx.provenance[field] = prov
+                ctx.updated_by = original.updated_by
+    if prior or ctx.application_id:
+        row.application_id = ctx.application_id
+        session.add(context_to_row(ctx, row_id=str(uuid.uuid4())))
+    return ctx
 
 
 def execute_scan(
@@ -274,7 +337,12 @@ def execute_scan(
                 target_identifier=scan.target_identifier,
                 content_hash=scan.content_hash,
             )
-            if cached is not None and cached.id != scan.id and cached.project_id == scan.project_id and cached.application_id == scan.application_id:
+            if (
+                cached is not None
+                and cached.id != scan.id
+                and cached.project_id == scan.project_id
+                and cached.application_id == scan.application_id
+            ):
                 scan.status = cached.status
                 scan.scanners_run = cached.scanners_run
                 scan.tool_versions = cached.tool_versions
@@ -357,21 +425,35 @@ def execute_scan(
             if not scan.content_hash:
                 scan.content_hash = content_hash or compute_content_hash(document_text)
 
-            existing = session.scalar(select(tables.Artefact.id).where(tables.Artefact.scan_id == scan.id).limit(1))
+            existing = session.scalar(
+                select(tables.Artefact.id)
+                .where(tables.Artefact.scan_id == scan.id)
+                .limit(1)
+            )
             if existing is None:
                 profiles = None
                 settings = None
                 pqc_profile = None
                 try:
                     profiles = load_risk_profiles()
-                    settings = RiskSettings()
+                    settings = current_settings(session, scan.project_id)
                     pqc_profile = load_pqc_evidence_profile()
                 except Exception:
-                    pass
+                    ingested.gaps.append(
+                        CoverageGap(
+                            kind="assessment_unavailable",
+                            reason="Risk profiles could not be loaded.",
+                        )
+                    )
 
                 for artefact in ingested.artefacts:
-                    inventory_key = artefact.artefact_id
-                    artefact.artefact_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{scan.id}/{inventory_key}").hex
+                    inventory_key = uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"{scan.target_kind}/{scan.application_id or ''}/{artefact.artefact_id}",
+                    ).hex
+                    artefact.artefact_id = uuid.uuid5(
+                        uuid.NAMESPACE_URL, f"{scan.id}/{inventory_key}"
+                    ).hex
                     artefact.scan_id = scan.id
 
                     token = _security_token(artefact.algorithm or artefact.name)
@@ -389,9 +471,17 @@ def execute_scan(
 
                     if artefact.asset_type is AssetType.LIBRARY:
                         effective_vuln = QuantumVulnerability.NOT_APPLICABLE
-                    elif artefact.quantum_vulnerability is QuantumVulnerability.CLASSICALLY_BROKEN or (token and token in broken):
+                    elif (
+                        artefact.quantum_vulnerability
+                        is QuantumVulnerability.CLASSICALLY_BROKEN
+                        or (token and token in broken)
+                    ):
                         effective_vuln = QuantumVulnerability.CLASSICALLY_BROKEN
-                    elif artefact.quantum_vulnerability is QuantumVulnerability.QUANTUM_SAFE or (token and token in resistant):
+                    elif (
+                        artefact.quantum_vulnerability
+                        is QuantumVulnerability.QUANTUM_SAFE
+                        or (token and token in resistant)
+                    ):
                         effective_vuln = QuantumVulnerability.QUANTUM_SAFE
                     else:
                         effective_vuln = _effective_quantum_vulnerability(artefact)
@@ -416,23 +506,7 @@ def execute_scan(
 
                     if profiles and settings and pqc_profile:
                         try:
-                            ctx_row = session.scalar(
-                                select(tables.ArtefactContext).where(
-                                    tables.ArtefactContext.artefact_id == art_row.id
-                                )
-                            )
-                            if ctx_row is not None:
-                                ctx = context_from_row(ctx_row)
-                            else:
-                                ctx = ArtefactContext(artefact_id=art_row.id, application_id=scan.application_id)
-                                if scan.application_id:
-                                    app = session.get(tables.Application, scan.application_id)
-                                    if app and app.project_id == scan.project_id:
-                                        ctx = ArtefactContext(artefact_id=art_row.id, application_id=app.id,
-                                            business_criticality=app.business_criticality, exposure=app.exposure,
-                                            data_classification=app.data_classification, data_lifetime_years=app.data_retention_years,
-                                            migration_time_years=app.migration_time_years, provenance=app.provenance_json or {})
-                                        session.add(context_to_row(ctx, row_id=str(uuid.uuid4())))
+                            ctx = _context_for_scan(session, scan, art_row)
 
                             assessment = classify_risk(
                                 artefact,
@@ -444,24 +518,21 @@ def execute_scan(
                             )
                             append_assessment(session, assessment)
 
-                            rec = recommend_replacement(
-                                RecommendationContext(
-                                    recommendation_id=recommendation_id_for_assessment(
-                                        assessment.assessment_id
-                                    ),
-                                    assessment=assessment,
-                                    artefact=artefact,
-                                    requirements=RecommendationRequirements(),
-                                ),
-                                profile=pqc_profile,
+                            record_recommendation(
+                                session, artefact, assessment, pqc_profile
                             )
-                            if rec:
-                                append_recommendation(session, rec)
-                        except Exception as exc:
-                            logger.warning("Failed to assess artefact %s: %s", art_row.id, exc)
+                        except (ValueError, TypeError, KeyError):
+                            ingested.gaps.append(
+                                CoverageGap(
+                                    kind="assessment_failed",
+                                    path=art_row.location,
+                                    reason="Could not assess this finding. Review evidence and context.",
+                                )
+                            )
             scan.scanners_run = [scanner_kind.value]
             scan.tool_versions = [item.model_dump(mode="json") for item in ingested.tools]
             scan.coverage_json = {
+                "resolved_revision": (scan.coverage_json or {}).get("resolved_revision"),
                 "files_discovered": None,
                 **ingested.measurements,
                 "files_skipped": None,
@@ -485,26 +556,25 @@ def execute_scan(
             session.commit()
             metrics.inc_counter("trinetra_scans_total", status=scan.status)
             metrics.set_gauge("trinetra_artefacts_total", len(ingested.artefacts))
-    except (
-        CBOMValidationError,
-        OSError,
-        json.JSONDecodeError,
-        RuntimeError,
-        ValueError,
-        MemoryError,
-        Exception,
-    ) as error:
-        logger.exception("execute_scan failed for scan_id=%s: %s", scan_id, error)
-        code = str(error) if str(error).isupper() else "SCANNER_FAILED"
-        err_msg = str(error)
-        msg = (
-            f"The scan target could not be prepared: {err_msg}"
-            if "GIT_CLONE_FAILED" in err_msg or "TARGET_NOT_FOUND" in err_msg
-            else f"The scan could not complete: {err_msg}"
+    except Exception as error:
+        messages = {
+            "SCANNER_UNAVAILABLE": "Scanner did not return a result. Check availability and target access.",
+            "INVALID_SCANNER_RESPONSE": "The scanner returned an invalid response.",
+            "INVALID_ARTIFACT_REFERENCE": "The scanner returned an invalid artifact reference.",
+            "GIT_CLONE_FAILED": "The Git repository or revision could not be staged. Check access and the reference.",
+        }
+        code = str(error) if str(error) in messages else "SCANNER_FAILED"
+        msg = messages.get(
+            code, "Scan failed. Check the target, input permissions and scanner logs."
         )
+        if isinstance(error, (ValueError, FileNotFoundError, PermissionError)):
+            msg = "The input or artifact was unreadable or invalid. Check scope, path and permissions."
+        logger.error("Scan %s failed (%s, %s)", scan_id, code, type(error).__name__)
         with session_factory() as session:
             scan = session.get(tables.Scan, scan_id)
             if scan is None:
+                return
+            if ScanStatus(scan.status).is_terminal:
                 return
             scan.status = ScanStatus.FAILED.value
             scan.finished_at = utcnow()

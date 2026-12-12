@@ -81,6 +81,9 @@ def export_sarif(
                     },
                 },
                 "results": results,
+                "properties": {"scanStatus": scan_result.status.value,
+                               "coverage": scan_result.coverage.model_dump(mode="json"),
+                               "errors": [error.message for error in scan_result.errors]},
                 "invocations": [
                     {
                         "executionSuccessful": scan_result.status.value

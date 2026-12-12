@@ -464,28 +464,56 @@
       "description": "How much of the target was actually inspected.",
       "properties": {
         "bytes_scanned": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Bytes Scanned",
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bytes Scanned"
         },
         "files_discovered": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Files Discovered",
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files Discovered"
         },
         "files_scanned": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Files Scanned",
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files Scanned"
         },
         "files_skipped": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Files Skipped",
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files Skipped"
         },
         "gaps": {
           "items": {
@@ -500,6 +528,37 @@
           },
           "title": "Languages Detected",
           "type": "array"
+        },
+        "objects_inspected": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Objects Inspected"
+        },
+        "resolved_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolved Revision"
+        },
+        "skipped_components": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Skipped Components",
+          "type": "integer"
         }
       },
       "title": "CoverageStats",

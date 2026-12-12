@@ -3,21 +3,52 @@
 import json
 import os
 import re
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from app.models.enums import ScannerKind, ScanTargetKind
 
-
 TARGETS = {
-    ScanTargetKind.GIT_REPOSITORY: (ScannerKind.SOURCE, "SOURCE", "source", {"semgrep", "cbomkit"}),
-    ScanTargetKind.LOCAL_PATH: (ScannerKind.SOURCE, "SOURCE", "source", {"semgrep", "cbomkit"}),
-    ScanTargetKind.CONTAINER_IMAGE: (ScannerKind.CONTAINER, "CONTAINER", "container", {"syft"}),
-    ScanTargetKind.BINARY_FILE: (ScannerKind.BINARY, "BINARY", "binary", {"Ghidra", "elf-imports"}),
-    ScanTargetKind.NETWORK_ENDPOINT: (ScannerKind.NETWORK, "NETWORK", "egress", {"tls", "ssh"}),
-    ScanTargetKind.CLOUD_ACCOUNT: (ScannerKind.CLOUD_HSM, "CLOUDHSM", "cloudhsm", {"aws-kms", "gcp-kms", "azure-keyvault", "pkcs11"}),
+    ScanTargetKind.GIT_REPOSITORY: (
+        ScannerKind.SOURCE,
+        "SOURCE",
+        "source",
+        {"semgrep", "cbomkit"},
+    ),
+    ScanTargetKind.LOCAL_PATH: (
+        ScannerKind.SOURCE,
+        "SOURCE",
+        "source",
+        {"semgrep", "cbomkit"},
+    ),
+    ScanTargetKind.CONTAINER_IMAGE: (
+        ScannerKind.CONTAINER,
+        "CONTAINER",
+        "container",
+        {"syft"},
+    ),
+    ScanTargetKind.BINARY_FILE: (
+        ScannerKind.BINARY,
+        "BINARY",
+        "binary",
+        {"Ghidra", "binary-imports"},
+    ),
+    ScanTargetKind.NETWORK_ENDPOINT: (
+        ScannerKind.NETWORK,
+        "NETWORK",
+        "egress",
+        {"tls", "ssh"},
+    ),
+    ScanTargetKind.CLOUD_ACCOUNT: (
+        ScannerKind.CLOUD_HSM,
+        "CLOUDHSM",
+        "cloudhsm",
+        {"aws-kms", "gcp-kms", "azure-keyvault", "pkcs11"},
+    ),
 }
 KEY = "trinetra:worker:scanner-readiness:v1"
 
@@ -33,8 +64,10 @@ def _probe(url, identity, token):
     if len(token) < 32:
         return [], "Scanner credentials are missing."
     try:
-        req = Request(url.rstrip("/") + "/internal/v1/readiness",
-                      headers={"Authorization": f"Bearer {token}"})
+        req = Request(
+            url.rstrip("/") + "/internal/v1/readiness",
+            headers={"Authorization": f"Bearer {token}"},
+        )
         with urlopen(req, timeout=1.5) as response:
             data = json.loads(response.read(8192))
         if data["scanner"] != identity or not isinstance(data["engines"], list):
@@ -51,25 +84,83 @@ def probe_targets():
     for kind, (scanner, _, identity, required) in TARGETS.items():
         url, _ = scanner_endpoint(kind)
         if scanner not in probes:
-            probes[scanner] = _probe(url, identity, os.getenv("TRINETRA_SCANNER_TOKEN", ""))
+            probes[scanner] = _probe(
+                url, identity, os.getenv("TRINETRA_SCANNER_TOKEN", "")
+            )
         engines, reason = probes[scanner]
         if not reason and not required.intersection(engines):
-            reason = "Required detection engine or provider configuration is missing."
+            reason = f"Requires an available engine or provider from {', '.join(sorted(required))}."
+        if (
+            not reason
+            and kind == ScanTargetKind.GIT_REPOSITORY
+            and not shutil.which("git")
+        ):
+            reason = "Git is missing from the worker."
         if not reason and kind in (ScanTargetKind.LOCAL_PATH, ScanTargetKind.BINARY_FILE):
             root = os.getenv("TRINETRA_LOCAL_ROOT")
             if not root or not Path(root).is_dir():
                 reason = "Worker local input root is unavailable."
-        if not reason and kind == ScanTargetKind.NETWORK_ENDPOINT and not network_targets():
+        approved = (
+            {t for t in network_targets() if urlsplit(t).scheme in engines}
+            if kind == ScanTargetKind.NETWORK_ENDPOINT
+            else set()
+        )
+        if not reason and kind == ScanTargetKind.NETWORK_ENDPOINT and not approved:
             reason = "Configure approved endpoints before enabling network observations."
-        rows.append(dict(kind=kind.value, scanner=scanner.value, available=not reason,
-                         reason=reason, engines=engines, checked_at=checked))
+        rows.append(
+            dict(
+                kind=kind.value,
+                scanner=scanner.value,
+                available=not reason,
+                reason=reason,
+                engines=engines,
+                checked_at=checked,
+            )
+        )
+        if kind == ScanTargetKind.CONTAINER_IMAGE:
+            rows[-1]["directory_enabled"] = bool(
+                os.getenv("TRINETRA_LOCAL_ROOT")
+                and Path(os.environ["TRINETRA_LOCAL_ROOT"]).is_dir()
+                and "pki" in engines
+            )
         if kind == ScanTargetKind.NETWORK_ENDPOINT:
-            rows[-1]["approved_targets"] = sorted(network_targets())
+            rows[-1]["approved_targets"] = sorted(approved)
     return rows
 
 
 def network_targets():
-    return {s.strip() for s in os.getenv("TRINETRA_NETWORK_TARGETS", "").split(",") if s.strip()}
+    targets = set()
+    for raw in os.getenv("TRINETRA_NETWORK_TARGETS", "").split(","):
+        candidate = raw.strip()
+        try:
+            url = urlsplit(candidate)
+            if (
+                url.scheme in {"tls", "ssh"}
+                and url.hostname
+                and url.port
+                and not (
+                    url.path or url.query or url.fragment or url.username or url.password
+                )
+                and candidate == f"{url.scheme}://{url.netloc}"
+                and "@" not in url.netloc
+            ):
+                targets.add(candidate)
+        except ValueError:
+            continue
+    return targets
+
+
+def valid_git_url(identifier: str) -> bool:
+    """Never queue or persist repository credentials in a scan identifier."""
+    try:
+        url = urlsplit(identifier)
+        return bool(
+            url.scheme == "https" and url.hostname and url.port != 0
+            and "@" not in url.netloc and not url.query and not url.fragment
+            and not any(c.isspace() for c in identifier)
+        )
+    except ValueError:
+        return False
 
 
 def cloud_engine(identifier):
@@ -86,8 +177,12 @@ def cloud_engine(identifier):
 
 def _redis():
     from redis import Redis
-    return Redis.from_url(os.getenv("TRINETRA_CELERY_BROKER_URL", "redis://redis:6379/0"),
-                          socket_connect_timeout=1, socket_timeout=1)
+
+    return Redis.from_url(
+        os.getenv("TRINETRA_CELERY_BROKER_URL", "redis://redis:6379/0"),
+        socket_connect_timeout=1,
+        socket_timeout=1,
+    )
 
 
 def publish_readiness():
@@ -108,6 +203,14 @@ def read_readiness():
                 return json.loads(value)
         except (RedisError, ValueError):
             pass
-    return [dict(kind=k.value, scanner=v[0].value, available=False, engines=[],
-                 checked_at=None, reason="Waiting for current worker readiness.")
-            for k, v in TARGETS.items()]
+    return [
+        dict(
+            kind=k.value,
+            scanner=v[0].value,
+            available=False,
+            engines=[],
+            checked_at=None,
+            reason="Waiting for current worker readiness.",
+        )
+        for k, v in TARGETS.items()
+    ]

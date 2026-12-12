@@ -72,7 +72,9 @@ func run() error {
 	var ready []string
 	for _, e := range registry.Engines() {
 		candidate := probe
-		if e.Name() == "gcp-kms" { candidate.Region = "global" }
+		if e.Name() == "gcp-kms" {
+			candidate.Region = "global"
+		}
 		if err := e.Available(ctx, candidate); err != nil {
 			logger.Warn("detection engine unavailable",
 				"engine", e.Name(), "detects", e.Detects(), "reason", err.Error())
@@ -84,8 +86,20 @@ func run() error {
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token:          token,
-		ReadyEngines:   ready,
+		Token:        token,
+		ReadyEngines: ready,
+		CheckEngine: func(name string) bool {
+			if name != "pkcs11" {
+				return true
+			}
+			file, err := os.Open(os.Getenv("TRINETRA_PKCS11_EXPORT"))
+			if err != nil {
+				return false
+			}
+			defer file.Close()
+			info, err := file.Stat()
+			return err == nil && info.Mode().IsRegular() && info.Size() > 0
+		},
 		ScannerName:    "cloudhsm",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

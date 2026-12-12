@@ -73,11 +73,11 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 	}
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
 		FilesScanned: files,
-		Gaps: result.Gaps,
-		ScanID:     req.ScanID,
-		TargetName: req.TargetReference,
-		Timestamp:  s.Now().UTC().Format(time.RFC3339),
-		Tools:      append(trinetraTool(), tools...),
+		Gaps:         result.Gaps,
+		ScanID:       req.ScanID,
+		TargetName:   req.TargetReference,
+		Timestamp:    s.Now().UTC().Format(time.RFC3339),
+		Tools:        append(trinetraTool(), tools...),
 	})
 
 	// Validated in Go before the file is written, and again in Python on

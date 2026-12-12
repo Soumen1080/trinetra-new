@@ -1,9 +1,7 @@
 """Measure detection precision and recall against the labelled corpus (2.7e).
 
-A scanner that cannot state its false-positive rate cannot be trusted, and
-adopting an upstream engine does not transfer responsibility for its accuracy to
-its authors. This measures **the pipeline as integrated** -- rules, adapter and
-CBOM builder together -- not what any upstream project claims in isolation.
+This is the fast rule-level measurement. The pipeline benchmark separately checks
+worker staging, scanner HTTP, CBOM ingest and the persisted inventory.
 
 The expectations below are the ground truth. Each entry is a location that a
 human has confirmed by reading the fixture, so a regression shows up as a named
@@ -15,13 +13,17 @@ Run: python scripts/benchmark_accuracy.py
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib.metadata
 import json
 import re
+import shutil
 import subprocess
 import sys
-from typing import Any
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULES = REPO_ROOT / "rules"
@@ -31,58 +33,67 @@ FIXTURES = REPO_ROOT / "tests" / "fixtures"
 #: The value is the algorithm each site must yield. Key sizes and modes are
 #: checked separately so a partial detection is visible rather than averaged away.
 EXPECTED: dict[str, str] = {
-    "wrapped_hash.ts:4": "sha256",
-    "openssl_adapter.cpp:4": "aes",
+    "typescript/wrapped_hash.ts:4": "sha256",
+    "cpp/openssl_adapter.cpp:4": "aes",
     # Python
-    "crypto_usage.py:11": "rsa",
-    "crypto_usage.py:16": "rsa",
-    "crypto_usage.py:22": "aes",
-    "crypto_usage.py:27": "aes",
-    "crypto_usage.py:32": "md5",
-    "crypto_usage.py:37": "sha2",
-    "crypto_usage.py:42": "ecdsa",
-    "crypto_usage.py:47": "3des",
+    "python/patient_records.py:23": "aes",
+    "python/patient_records.py:28": "rsa",
+    "python/patient_records.py:33": "aes",
+    "python/patient_records.py:39": "aes",
+    "python/patient_records.py:45": "sha2",
+    "python/crypto_usage.py:11": "rsa",
+    "python/crypto_usage.py:16": "rsa",
+    "python/crypto_usage.py:22": "aes",
+    "python/crypto_usage.py:27": "aes",
+    "python/crypto_usage.py:32": "md5",
+    "python/crypto_usage.py:37": "sha2",
+    "python/crypto_usage.py:42": "ecdsa",
+    "python/crypto_usage.py:47": "3des",
     # Go
-    "crypto_usage.go:15": "rsa",
-    "crypto_usage.go:20": "md5",
-    "crypto_usage.go:25": "aes",
-    "crypto_usage.go:30": "ecdsa",
+    "go/crypto_usage.go:15": "rsa",
+    "go/crypto_usage.go:20": "md5",
+    "go/crypto_usage.go:25": "aes",
+    "go/crypto_usage.go:30": "ecdsa",
     # Java
-    "CryptoUsage.java:12": "aes",
-    "CryptoUsage.java:17": "aes",
-    "CryptoUsage.java:22": "aes",
-    "CryptoUsage.java:27": "md5",
-    "CryptoUsage.java:32": "rsa",
+    "java/CryptoUsage.java:12": "aes",
+    "java/CryptoUsage.java:17": "aes",
+    "java/CryptoUsage.java:22": "aes",
+    "java/CryptoUsage.java:27": "md5",
+    "java/CryptoUsage.java:32": "rsa",
     # JavaScript
-    "crypto_usage.js:6": "md5",
-    "crypto_usage.js:11": "sha256",
-    "crypto_usage.js:16": "aes",
-    "crypto_usage.js:22": "rsa",
+    "javascript/crypto_usage.js:6": "md5",
+    "javascript/crypto_usage.js:11": "sha256",
+    "javascript/crypto_usage.js:16": "aes",
+    "javascript/crypto_usage.js:22": "rsa",
     # C
-    "crypto_usage.c:7": "md5",
-    "crypto_usage.c:10": "rsa",
-    "crypto_usage.c:13": "aes",
+    "c/crypto_usage.c:7": "md5",
+    "c/crypto_usage.c:10": "rsa",
+    "c/crypto_usage.c:13": "aes",
 }
 
 #: Sites that must carry a resolved key size. This is the message-interpolation
 #: contract measured end to end: if it breaks, these degrade to NEEDS_CONTEXT.
 EXPECTED_KEY_SIZES: dict[str, int] = {
-    "crypto_usage.py:11": 1024,
-    "crypto_usage.py:16": 2048,
-    "crypto_usage.go:15": 2048,
-    "crypto_usage.js:16": 256,
-    "crypto_usage.c:10": 2048,
+    "python/patient_records.py:28": 2048,
+    "python/crypto_usage.py:11": 1024,
+    "python/crypto_usage.py:16": 2048,
+    "go/crypto_usage.go:15": 2048,
+    "javascript/crypto_usage.js:16": 256,
+    "c/crypto_usage.c:10": 2048,
 }
 
 #: Sites that must carry a resolved cipher mode. ECB is a finding in its own
 #: right, so losing the mode loses the finding.
 EXPECTED_MODES: dict[str, str] = {
-    "crypto_usage.py:22": "cbc",
-    "crypto_usage.py:27": "gcm",
-    "CryptoUsage.java:12": "cbc",
-    "CryptoUsage.java:17": "gcm",
-    "CryptoUsage.java:22": "ecb",
-    "crypto_usage.js:16": "cbc",
+    "python/patient_records.py:23": "cbc",
+    "python/patient_records.py:33": "cbc",
+    "python/patient_records.py:39": "cbc",
+    "python/crypto_usage.py:22": "cbc",
+    "python/crypto_usage.py:27": "gcm",
+    "java/CryptoUsage.java:12": "cbc",
+    "java/CryptoUsage.java:17": "gcm",
+    "java/CryptoUsage.java:22": "ecb",
+    "javascript/crypto_usage.js:16": "cbc",
 }
 
 
@@ -97,13 +108,8 @@ class Report:
 
     @property
     def precision(self) -> float:
-        """Against the negative corpus, which is where false positives live.
-
-        The positive corpus deliberately contains extra real crypto (a second
-        hash on one line, helper ciphers), so counting anything unlisted there
-        as a false positive would penalise correct detections.
-        """
-        detected = len(self.true_positives) + len(self.false_positives_negative_corpus)
+        """Count negative detections and unreviewed positives against precision."""
+        detected = len(self.true_positives) + len(self.false_positives_negative_corpus) + len(self.unexpected)
         if detected == 0:
             return 0.0
         return len(self.true_positives) / detected
@@ -132,7 +138,8 @@ class Report:
     @property
     def passed(self) -> bool:
         return (
-            not self.false_positives_negative_corpus
+            not self.unexpected
+            and not self.false_positives_negative_corpus
             and not self.false_negatives
             and not self.missing_key_sizes
             and not self.missing_modes
@@ -140,12 +147,34 @@ class Report:
 
     def to_dict(self) -> dict[str, Any]:
         groups = {}
-        for ext, language in {".py":"Python", ".go":"Go", ".java":"Java", ".js":"JavaScript", ".c":"C", ".ts":"TypeScript", ".cpp":"C++"}.items():
+        for ext, language in {
+            ".py": "Python",
+            ".go": "Go",
+            ".java": "Java",
+            ".js": "JavaScript",
+            ".c": "C",
+            ".ts": "TypeScript",
+            ".cpp": "C++",
+        }.items():
+
             def count(sites):
                 return sum(Path(site.split(":")[0]).suffix == ext for site in sites)
-            tp, fp, fn = map(count, (self.true_positives, self.false_positives_negative_corpus, self.false_negatives))
-            groups[language] = dict(tp=tp, fp=fp, fn=fn, precision=tp/(tp+fp) if tp+fp else None,
-                                    recall=tp/(tp+fn) if tp+fn else None)
+
+            tp, fp, fn = map(
+                count,
+                (
+                    self.true_positives,
+                    self.false_positives_negative_corpus + self.unexpected,
+                    self.false_negatives,
+                ),
+            )
+            groups[language] = dict(
+                tp=tp,
+                fp=fp,
+                fn=fn,
+                precision=tp / (tp + fp) if tp + fp else None,
+                recall=tp / (tp + fn) if tp + fn else None,
+            )
         return {
             "stage": "source rules (Semgrep JSON)",
             "source_by_language": groups,
@@ -154,7 +183,9 @@ class Report:
             "expected_sites": len(EXPECTED),
             "true_positives": len(self.true_positives),
             "false_negatives": len(self.false_negatives),
-            "false_positives_negative_corpus": len(self.false_positives_negative_corpus),
+            "false_positives_negative_corpus": len(
+                self.false_positives_negative_corpus
+            ),
             "precision": self.precision,
             "recall": self.recall,
             "key_size_resolution": self.key_size_resolution,
@@ -170,9 +201,9 @@ class Report:
 
     def to_junit_xml(self) -> str:
         cases = []
-        if self.false_positives_negative_corpus:
+        if self.false_positives_negative_corpus or self.unexpected:
             cases.append(
-                f'<testcase name="precision" classname="accuracy"><failure message="False positives detected">{", ".join(self.false_positives_negative_corpus)}</failure></testcase>'
+                f'<testcase name="precision" classname="accuracy"><failure message="False positives detected">{", ".join(self.false_positives_negative_corpus + self.unexpected)}</failure></testcase>'
             )
         else:
             cases.append('<testcase name="precision" classname="accuracy"/>')
@@ -230,12 +261,15 @@ def run_semgrep(target: Path) -> list[dict]:
         raise RuntimeError(f"semgrep produced no output: {completed.stderr[:400]}")
     output = json.loads(completed.stdout)
     if completed.returncode or output.get("errors"):
-        raise RuntimeError(f"Semgrep scan incomplete (exit {completed.returncode}, {len(output.get('errors', []))} errors)")
+        raise RuntimeError(
+            f"Semgrep scan incomplete (exit {completed.returncode}, {len(output.get('errors', []))} errors)"
+        )
     return output["results"]
 
 
-def site_of(result: dict) -> str:
-    return f"{Path(result['path']).name}:{result['start']['line']}"
+def site_of(result: dict, root: Path = FIXTURES / "positive") -> str:
+    path = Path(result["path"]).resolve().relative_to(root.resolve())
+    return f"{path.as_posix()}:{result['start']['line']}"
 
 
 CAPTURE_PATTERN = re.compile(r"trinetra:([a-z_]+)=(\S+)")
@@ -261,7 +295,7 @@ def benchmark() -> Report:
     # that code performs no cryptography.
     for result in negative:
         report.false_positives_negative_corpus.append(
-            f"{site_of(result)} ({result['check_id'].split('.')[-1]})"
+            f"{site_of(result, FIXTURES / 'negative')} ({result['check_id'].split('.')[-1]})"
         )
 
     detected: dict[str, set[str]] = {}
@@ -280,20 +314,28 @@ def benchmark() -> Report:
             algorithm = captured.get("algorithm", transform.split("/")[0]).lower()
             algorithm = algorithm.split("-")[0]
 
+        if not algorithm:
+            continue  # Parameter-only matches, e.g. Java initialize(), are not standalone findings.
         detected.setdefault(site, set()).add(algorithm)
         merged = detail.setdefault(site, {})
         merged.update(captured)
 
+    # Two sites contain two hashes. Keep the site denominator, but require both.
+    additional = {"go/crypto_usage.go:20": "sha1", "python/crypto_usage.py:32": "sha1"}
     report.unexpected = sorted(set(detected) - EXPECTED.keys())
     for site, expected_algorithm in EXPECTED.items():
         found = detected.get(site, set())
-        if any(expected_algorithm.startswith(a) or a.startswith(expected_algorithm)
-               for a in found if a):
+        wanted = {expected_algorithm}
+        if site in additional:
+            wanted.add(additional[site])
+        if found - wanted:
+            report.unexpected.append(f"{site} (unexpected {sorted(found - wanted)})")
+        if wanted <= found:
             report.true_positives.append(site)
         else:
             got = sorted(found) or "nothing"
             report.false_negatives.append(
-                f"{site} (expected {expected_algorithm}, got {got})"
+                f"{site} (expected {sorted(wanted)}, got {got})"
             )
 
     for site, expected_size in EXPECTED_KEY_SIZES.items():
@@ -307,20 +349,59 @@ def benchmark() -> Report:
         blob = (
             captured.get("mode", "") + " " + captured.get("transformation", "")
         ).lower()
-        if expected_mode not in blob:
+        if expected_mode not in re.findall(r"[a-z]+", blob):
             report.missing_modes.append(f"{site} (expected {expected_mode})")
 
     return report
 
 
+def held_out() -> dict[str, Any]:
+    """Measure a second corpus drawn from product code, outside the rule fixtures."""
+    expected = {"services/cache.py:25", "services/cache.py:40", "schemas/common.py:163"}
+    digest = hashlib.sha256()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for path in ("services/cache.py", "schemas/common.py", "schemas/artefact.py"):
+            source = REPO_ROOT / "backend" / "app" / path
+            (root / path).parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, root / path)
+            digest.update(source.read_bytes())
+        hits = run_semgrep(root)
+        observed = {
+            site_of(hit, root)
+            for hit in hits
+            if hit["extra"]["metadata"].get("trinetra", {}).get("algorithm") == "sha2"
+        }
+    return {
+        "language": "Python",
+        "scope": "SHA-2 calls",
+        "content_sha256": digest.hexdigest(),
+        "tp": len(observed & expected),
+        "fp": sorted(observed - expected),
+        "fn": sorted(expected - observed),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Trinetra source-detection accuracy benchmark")
-    parser.add_argument("--json", action="store_true", help="Output results as JSON to stdout")
-    parser.add_argument("--junit-xml", metavar="PATH", help="Write JUnit XML report to file")
+    parser = argparse.ArgumentParser(
+        description="Trinetra source-detection accuracy benchmark"
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="Output results as JSON to stdout"
+    )
+    parser.add_argument(
+        "--junit-xml", metavar="PATH", help="Write JUnit XML report to file"
+    )
+    parser.add_argument(
+        "--held-out",
+        action="store_true",
+        help="Also scan the held-out product code sample",
+    )
     args = parser.parse_args(argv)
 
     try:
         report = benchmark()
+        sample = held_out() if args.held_out else None
     except FileNotFoundError:
         print("semgrep is not installed; cannot benchmark", file=sys.stderr)
         return 2
@@ -333,9 +414,32 @@ def main(argv: list[str] | None = None) -> int:
         junit_path.parent.mkdir(parents=True, exist_ok=True)
         junit_path.write_text(report.to_junit_xml(), encoding="utf-8")
 
+    passed = report.passed and not (sample and (sample["fn"] or sample["fp"]))
     if args.json:
-        print(json.dumps(report.to_dict(), indent=2))
-        return 0 if report.passed else 1
+        versions = {
+            "corpus_sha256": hashlib.sha256(b"".join(
+                path.relative_to(FIXTURES).as_posix().encode() + b"\\0" + path.read_bytes()
+                for corpus in ("positive","negative") for path in sorted((FIXTURES / corpus).rglob("*")) if path.is_file()
+            )).hexdigest(),
+            "semgrep": importlib.metadata.version("semgrep"),
+            "rules_sha256": hashlib.sha256(
+                b"".join(p.read_bytes() for p in sorted(RULES.rglob("*.yml")))
+            ).hexdigest(),
+        }
+        print(
+            json.dumps(
+                {
+                    **report.to_dict(),
+                    "versions": versions,
+                    "held_out": sample,
+                    "passed": passed,
+                },
+                indent=2,
+            )
+        )
+        return 0 if passed else 1
+    if sample:
+        print("Held-out SHA-2 sample", sample)
 
     print("Trinetra source-detection accuracy")
     print("=" * 52)
@@ -346,15 +450,20 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print(f"  precision               {report.precision:.1%}")
     print(f"  recall                  {report.recall:.1%}")
-    print(f"  key size resolution     {report.key_size_resolution:.1%}"
-          f"  ({len(EXPECTED_KEY_SIZES) - len(report.missing_key_sizes)}"
-          f"/{len(EXPECTED_KEY_SIZES)})")
-    print(f"  mode resolution         {report.mode_resolution:.1%}"
-          f"  ({len(EXPECTED_MODES) - len(report.missing_modes)}"
-          f"/{len(EXPECTED_MODES)})")
+    print(
+        f"  key size resolution     {report.key_size_resolution:.1%}"
+        f"  ({len(EXPECTED_KEY_SIZES) - len(report.missing_key_sizes)}"
+        f"/{len(EXPECTED_KEY_SIZES)})"
+    )
+    print(
+        f"  mode resolution         {report.mode_resolution:.1%}"
+        f"  ({len(EXPECTED_MODES) - len(report.missing_modes)}"
+        f"/{len(EXPECTED_MODES)})"
+    )
 
     for label, items in (
         ("FALSE POSITIVES (negative corpus)", report.false_positives_negative_corpus),
+        ("UNREVIEWED", report.unexpected),
         ("MISSED", report.false_negatives),
         ("KEY SIZE NOT RESOLVED", report.missing_key_sizes),
         ("MODE NOT RESOLVED", report.missing_modes),
@@ -365,8 +474,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {item}")
 
     print()
-    print("RESULT:", "PASS" if report.passed else "FAIL")
-    return 0 if report.passed else 1
+    print("RESULT:", "PASS" if passed else "FAIL")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

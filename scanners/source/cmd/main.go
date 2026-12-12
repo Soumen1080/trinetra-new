@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -77,8 +78,24 @@ func run() error {
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token:          token,
-		ReadyEngines:   ready,
+		Token:        token,
+		ReadyEngines: ready,
+		CheckEngine: func(name string) bool {
+			if name == "cbomkit" {
+				_, err := exec.LookPath(os.Getenv("TRINETRA_CBOMKIT_BINARY"))
+				return err == nil
+			}
+			if _, err := exec.LookPath("semgrep"); err != nil {
+				return false
+			}
+			for _, pack := range []string{"crypto", "taint"} {
+				entries, err := os.ReadDir(filepath.Join(*rulesRoot, pack))
+				if err != nil || len(entries) == 0 {
+					return false
+				}
+			}
+			return true
+		},
 		ScannerName:    "source",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

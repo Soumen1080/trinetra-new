@@ -191,6 +191,27 @@
           ],
           "default": null
         },
+        "forecast_capability": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The first qualifying (or horizon-end) P(t) point, including its stated confidence and basis. Stored so a crossing can be audited.",
+          "title": "Forecast Capability",
+          "type": "object"
+        },
         "gate_count_required": {
           "anyOf": [
             {

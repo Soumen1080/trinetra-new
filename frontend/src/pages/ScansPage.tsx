@@ -63,6 +63,7 @@ export function ScansPage() {
     >
       {formOpen && (
         <ScanForm
+          key={project.id}
           capabilities={capabilities.isError ? [] : capabilities.data?.targets ?? []}
           healthMessage={capabilities.isError ? 'Worker readiness could not be loaded.' : capabilities.isPending ? 'Checking scanner readiness…' : ''}
           refresh={() => void capabilities.refetch()}
@@ -111,7 +112,7 @@ export function ScansPage() {
 // ─── Scan wizard (§9.5a — launchable by filling one field) ───────────────────
 
 interface ScanFormProps {
-  capabilities: Array<{ kind: string; scanner: string; available: boolean; reason?: string | null; engines: string[]; approved_targets?: string[] }>;
+  capabilities: Array<{ kind: string; scanner: string; available: boolean; reason?: string | null; engines: string[]; checked_at?: string | null; directory_enabled?: boolean; approved_targets?: string[] }>;
   healthMessage: string;
   refresh: () => void;
   pending: boolean;
@@ -121,9 +122,12 @@ interface ScanFormProps {
 }
 
 function ScanForm({ capabilities, healthMessage, refresh, pending, error, close, submit }: ScanFormProps) {
+  const api = useApi();
+  const { project } = useAuth();
+  const applications = useQuery({ queryKey: ["applications", project?.id], queryFn: api.applications });
   const [choice, setKind] = useState("");
   const ready = capabilities.filter((item) => item.available);
-  const selected = ready.find((item) => item.kind === choice) ?? ready[0];
+  const selected = ready.find((item) => item.kind === choice);
   const kind = selected?.kind ?? "";
   const scanner = selected?.scanner;
 
@@ -133,7 +137,8 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
     const form = new FormData(event.currentTarget);
     submit({
       target_kind: kind,
-      target_identifier: String(form.get("target_identifier")),
+      application_id: form.get("application_id") || null,
+      target_identifier: String(form.get("target_identifier")).trim(),
       target_reference: kind === "git_repository" ? String(form.get("target_reference") ?? "") || null : null,
       display_name: String(form.get("display_name")) || null,
       scanners: [scanner],
@@ -163,7 +168,7 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
         <label>
           Target type
           <select value={kind} onChange={(event) => setKind(event.target.value)}>
-            {!selected && <option value="">No ready scanner</option>}
+            <option value="" disabled>{ready.length ? "Choose a target type" : "No ready scanner"}</option>
             {ready.map((item) => (
               <option key={item.kind} value={item.kind}>
                 {titleCase(item.kind)}
@@ -177,25 +182,32 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
           {capabilities.filter((item) => !item.available).map(item =>
             <p key={item.kind}>{titleCase(item.kind)} — {item.reason}</p>)}
           {selected && <p>Available engines: {selected.engines.join(", ")}</p>}
-          {kind === "network_endpoint" && <p>Approved targets: {selected?.approved_targets?.join(", ")}</p>}
+          {selected?.checked_at && <small>Worker checked {formatDate(selected.checked_at)}</small>}
+          {kind === "cloud_account" && <p>Use the scope for an available engine. {selected?.engines.includes("pkcs11") && "hsm for the mounted export. "}{selected?.engines.includes("aws-kms") && "aws:REGION for AWS. "}{selected?.engines.includes("gcp-kms") && "gcp:LOCATION for Google Cloud. "}{selected?.engines.includes("azure-keyvault") && "azure for the configured vault."}</p>}
+          {selected?.directory_enabled && <p>For an unpacked deployment use directory: followed by its relative path.</p>}
           <button type="button" onClick={refresh}>Refresh availability</button>
         </div>
         {/* §4.11d — one required field; sane defaults on everything else */}
         <label>
           Target address <span className="required-mark">*</span>
-          <input
-            id="scan-target-input"
-            name="target_identifier"
-            required
-            placeholder={
-              kind === "git_repository"
-                ? "https://github.com/org/repository"
-                : kind === "container_image"
-                  ? "nginx:latest"
-                  : "Target identifier"
-            }
-          />
+          {kind === "network_endpoint" ? (
+            <select name="target_identifier" required>
+              {selected?.approved_targets?.map(address => <option key={address}>{address}</option>)}
+            </select>
+          ) : (
+            <input key={kind} id="scan-target-input" name="target_identifier" required disabled={!selected}
+              placeholder={({git_repository: "https://github.com/org/repository", local_path: "Relative path, e.g. positive",
+                binary_file: "Relative file path", container_image: "Registry image with tag or digest", cloud_account: "Provider scope or hsm"} as Record<string,string>)[kind]} />
+          )}
         </label>
+
+        <label>Application (optional)
+          <select name="application_id">
+            <option value="">No linked application</option>
+            {applications.data?.map(app => <option value={app.id} key={app.id}>{app.name}</option>)}
+          </select>
+        </label>
+        {applications.isError && <small>Application context is unavailable.</small>}
 
         {kind === "git_repository" && <label>
           Reference <span className="field-optional">(optional)</span>
@@ -211,8 +223,7 @@ function ScanForm({ capabilities, healthMessage, refresh, pending, error, close,
         </label>
 
         <p className="help">
-          Scanner: <b>{scanner ? titleCase(scanner) : "Unavailable"}</b>. Partial results stream into the Explorer while the
-          scan runs — you do not need to wait for it to finish.
+          Scanner: <b>{scanner ? titleCase(scanner) : "Unavailable"}</b>. Review coverage when the scan finishes.
         </p>
 
         {!!error && (

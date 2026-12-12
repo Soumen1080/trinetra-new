@@ -89,6 +89,8 @@ class ScanCreateRequest(TrinetraModel):
     def _reject_control_characters(cls, value: str) -> str:
         if any(ord(character) < 32 for character in value):
             raise ValueError("target_identifier contains control characters")
+        if not value.strip():
+            raise ValueError("Choose a target.")
         return value.strip()
 
 
@@ -281,20 +283,36 @@ class MigrationWorkRequest(TrinetraModel):
     target_system: str = Field(default="", max_length=512)
     replacement: str = Field(default="", max_length=255)
     compatibility_test: str = Field(default="", max_length=2000)
-    compatibility_result: Literal["untested","passed","failed","fallback"] = "untested"
+    compatibility_result: Literal["untested", "passed", "failed", "fallback"] = "untested"
     evidence: str = Field(default="", max_length=5000)
     rollback: str = Field(default="", max_length=2000)
     effort: str = Field(default="", max_length=512)
-    status: Literal["planned","in_progress","blocked","complete"] = "planned"
+    status: Literal["planned", "in_progress", "blocked", "complete"] = "planned"
     followup_scan_id: str = Field(default="", max_length=64)
 
     @model_validator(mode="after")
     def verify_completion(self):
-        if self.compatibility_result != "untested" and not (self.evidence.strip() and self.compatibility_test.strip()):
+        if self.compatibility_result != "untested" and not (
+            self.evidence.strip() and self.compatibility_test.strip()
+        ):
             raise ValueError("Record the compatibility test and its evidence.")
-        if self.status == "complete" and (self.compatibility_result != "passed" or
-                not all(v.strip() for v in (self.owner, self.target_system, self.replacement, self.rollback, self.followup_scan_id))):
-            raise ValueError("Completion requires an owner, system, replacement, rollback, passing test and follow-up scan.")
+        if self.status == "complete" and (
+            self.compatibility_result != "passed"
+            or not all(
+                v.strip()
+                for v in (
+                    self.owner,
+                    self.target_system,
+                    self.replacement,
+                    self.rollback,
+                    self.effort,
+                    self.followup_scan_id,
+                )
+            )
+        ):
+            raise ValueError(
+                "Completion requires an owner, system, replacement, effort, rollback, passing test and follow-up scan."
+            )
         return self
 
 

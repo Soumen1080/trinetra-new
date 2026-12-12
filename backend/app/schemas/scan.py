@@ -69,6 +69,7 @@ class CoverageGap(TrinetraModel):
 class CoverageStats(TrinetraModel):
     """How much of the target was actually inspected."""
 
+    resolved_revision: str | None = None
     files_discovered: int | None = Field(default=None, ge=0)
     files_scanned: int | None = Field(default=None, ge=0)
     files_skipped: int | None = Field(default=None, ge=0)
@@ -80,7 +81,11 @@ class CoverageStats(TrinetraModel):
 
     @model_validator(mode="after")
     def _scanned_within_discovered(self) -> Self:
-        if self.files_scanned is not None and self.files_discovered is not None and self.files_scanned > self.files_discovered:
+        if (
+            self.files_scanned is not None
+            and self.files_discovered is not None
+            and self.files_scanned > self.files_discovered
+        ):
             raise ValueError("files_scanned exceeds files_discovered")
         return self
 
@@ -105,7 +110,9 @@ class CoverageStats(TrinetraModel):
         """
         if self.gaps or self.files_skipped:
             return False
-        return self.files_scanned is not None and self.files_scanned == self.files_discovered
+        return (
+            self.files_scanned is not None and self.files_scanned == self.files_discovered
+        )
 
 
 class ScanError(TrinetraModel):

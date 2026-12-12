@@ -1,7 +1,6 @@
 services:
   redis:
     image: redis:7-alpine
-    container_name: trinetra-redis
     restart: unless-stopped
     volumes:
       - trinetra-redis-data:/data
@@ -15,10 +14,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: trinetra-backend
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${TRINETRA_API_PORT:-8000}:8000"
     environment:
       - TRINETRA_DATABASE_URL=sqlite:////data/trinetra.db
       - TRINETRA_AUTO_CREATE_SCHEMA=false
@@ -53,7 +51,6 @@ services:
     build:
       context: .
       dockerfile: scanners/source/Dockerfile
-    container_name: trinetra-scanner-source
     restart: unless-stopped
     environment:
       - TRINETRA_SCANNER_TOKEN=${TRINETRA_SCANNER_TOKEN:?Supply a private scanner token}
@@ -61,6 +58,8 @@ services:
       - TRINETRA_INPUT_ROOT=/scan-workdir
       - TRINETRA_ARTIFACT_STORE=/artifact-store
       - TRINETRA_RULES_ROOT=/rules
+      - SEMGREP_SEND_METRICS=off
+      - SEMGREP_ENABLE_VERSION_CHECK=0
     volumes:
       - trinetra-artifacts:/artifact-store
       - trinetra-workdir:/scan-workdir:ro
@@ -70,10 +69,15 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: trinetra-worker
     restart: unless-stopped
     entrypoint: []
     command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.services.scanner_registry import read_readiness; import sys; sys.exit(0 if any(row.get('checked_at') for row in read_readiness()) else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     environment:
       - TRINETRA_DATABASE_URL=sqlite:////data/trinetra.db
       - TRINETRA_REPORT_STORE=/data/reports
@@ -109,10 +113,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: trinetra-frontend
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:80"
+      - "127.0.0.1:${TRINETRA_UI_PORT:-3000}:80"
     depends_on:
       backend:
         condition: service_healthy

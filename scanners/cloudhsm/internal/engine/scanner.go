@@ -61,11 +61,11 @@ func (s *Scanner) Scan(ctx context.Context, req scannerapi.ScanRequest) (scanner
 
 	doc := cbom.Build(result.Findings, cbom.BuildOptions{
 		ObjectsInspected: &result.ObjectsInspected,
-		Gaps: result.Gaps,
-		ScanID:     req.ScanID,
-		TargetName: req.TargetReference,
-		Timestamp:  s.Now().UTC().Format(time.RFC3339),
-		Tools:      append(trinetraTool(), tools...),
+		Gaps:             result.Gaps,
+		ScanID:           req.ScanID,
+		TargetName:       req.TargetReference,
+		Timestamp:        s.Now().UTC().Format(time.RFC3339),
+		Tools:            append(trinetraTool(), tools...),
 	})
 
 	if err := cbom.Validate(doc); err != nil {

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 import uuid
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -15,6 +15,7 @@ from app.models.enums import AssetType, QuantumVulnerability
 from app.models.tables import (
     Application,
     Artefact,
+    ArtefactContext,
     Project,
     ProjectMembership,
     RiskAssessment,
@@ -171,7 +172,8 @@ def test_mosca_timeline_returns_computed_data(tmp_path: Path) -> None:
     assert len(data) >= 1
     item = next(d for d in data if d["application_id"] == "app-1")
     assert item["application_name"] == "Payment Gateway"
-    assert item["x_years"] == 7
+    assert item["x_years"] is None
+    assert item["retention_years"] == 7
     assert item["y_years"] == 2.0
     assert item["z_years"] is None
     assert item["at_risk_count"] == 1
@@ -202,14 +204,34 @@ def test_dependency_graph_returns_nodes_and_edges(tmp_path: Path) -> None:
     assert "algorithm" in node_types
 
 
-def test_hndl_returns_vulnerable_artefacts(tmp_path: Path) -> None:
-    client, _, _ = _client(tmp_path)
+def test_hndl_requires_confirmed_secrecy_and_excludes_signatures(tmp_path: Path) -> None:
+    client, factory, _ = _client(tmp_path)
     headers = _headers(client)
+    assert client.get("/api/risk/hndl", headers=headers).json()["items"] == []
+    review = client.get("/api/risk/hndl?needs_context=true", headers=headers).json()
+    assert {i["id"] for i in review["items"]} == {"art-1", "art-3"}
+    with factory() as session:
+        session.add(
+            ArtefactContext(
+                id="ctx-1",
+                artefact_id="art-1",
+                data_lifetime_years=12,
+                provenance_json={
+                    "data_lifetime_years": {"tier": "user", "source_detail": "owner"}
+                },
+            )
+        )
+        session.commit()
     res = client.get("/api/risk/hndl", headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert data["page"]["total"] == 1
     assert data["items"][0]["name"] == "RSA-2048"
+    assert data["items"][0]["confidentiality_years"] == 12
+    with factory() as session:
+        session.get(Artefact, "art-1").purpose = ["digital_signature"]
+        session.commit()
+    assert client.get("/api/risk/hndl", headers=headers).json()["items"] == []
 
 
 def test_compliance_posture_returns_standards(tmp_path: Path) -> None:

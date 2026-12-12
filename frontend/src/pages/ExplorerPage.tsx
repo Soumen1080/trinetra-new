@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -51,6 +51,11 @@ export function ExplorerPage() {
     limit: 100,
   };
 
+  const recent = useQuery({
+    queryKey: ["scans",project?.id],
+    queryFn: () => api.scans(),
+    enabled: !!project,
+  });
   const response = useQuery({
     queryKey: ["artefacts", project?.id, filters],
     queryFn: () => api.artefacts(filters),
@@ -257,7 +262,12 @@ export function ExplorerPage() {
             </div>
           )}
 
-          {/* §9.6g — coverage-gap banner */}
+          {recent.isError && <p role="alert">Scan coverage could not be loaded.</p>}
+          {recent.data?.items.filter(scan => ["partial","failed"].includes(scan.status) || scan.artefact_count === 0)
+            .slice(0, 3).map(scan => <div className="coverage-banner" key={scan.id}>
+              <Link to={`/scans/${scan.id}`}>{scan.display_name || scan.target_identifier}</Link>
+              {" · "}{titleCase(scan.status)} · {scan.coverage?.gaps?.[0]?.reason || (scan.status === "failed" ? "No reliable result" : "No findings observed")}
+            </div>)}
           {hasPartialResults && (
             <div className="coverage-banner" role="status">
               ⚠ Partial results — the scan is still running. Refresh to see new findings.
@@ -303,7 +313,7 @@ export function ExplorerPage() {
                 </div>
               }
             >
-              Broaden the search or load the demo dataset to explore 48 realistic cryptographic findings.
+              Check the filters and <Link to="/scans">scan coverage</Link>. An empty inventory cannot establish cryptographic safety.
             </Empty>
           )}
         </section>

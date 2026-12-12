@@ -25,8 +25,8 @@ func TestPURLCache(t *testing.T) {
 
 	// Cache a document
 	doc := cbom.Document{
-		BOMFormat:   "CycloneDX",
-		SpecVersion: "1.6",
+		BOMFormat:    "CycloneDX",
+		SpecVersion:  "1.6",
 		SerialNumber: "urn:uuid:test",
 	}
 

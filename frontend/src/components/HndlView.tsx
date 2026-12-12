@@ -7,15 +7,10 @@ import { titleCase } from "../risk";
 interface HndlViewProps {
   items: Artefact[];
   loading?: boolean;
+  review?: boolean;
 }
 
-/**
- * 10.4 — HNDL (Harvest Now, Decrypt Later) exposure view.
- * Lists externally-exposed, long-lived-data, classical-KEX artefacts
- * sorted by Mosca urgency. Each card gives a plain-English explanation
- * of why this system is at risk — satisfying §4.3b on the most urgent screen.
- */
-export function HndlView({ items, loading = false }: HndlViewProps) {
+export function HndlView({ items, review = false, loading = false }: HndlViewProps) {
   const dataTable = (
     <table>
       <thead>
@@ -36,13 +31,11 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
 
   return (
     <ChartShell
-      title="HNDL Exposure"
+      title={review ? "Context review" : "HNDL Exposure"}
       explainer={
         <div>
-          <p><strong>How to read this view:</strong></p>
-          <p><strong>HNDL</strong> (Harvest Now, Decrypt Later) is an attack where an adversary records encrypted traffic today and decrypts it when a quantum computer arrives.</p>
-          <p>This list shows systems at highest HNDL risk: they protect <strong>long-lived sensitive data</strong> using classical key exchange (RSA, ECDH, DH) that will be broken by Shor's algorithm on a CRQC.</p>
-          <p>Entries require evidence of key establishment and confidentiality context.</p>
+          <p>Harvest now, decrypt later describes the risk that an adversary could record encrypted traffic and decrypt it in the future.</p>
+          <p>The exposure list requires classical key establishment and a confirmed confidentiality lifetime. Use context review to investigate library detections and missing details.</p>
         </div>
       }
       note="Ordered by data sensitivity, confidentiality lifetime and exposure."
@@ -52,9 +45,8 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
     >
       {items.length === 0 ? (
         <div className="empty">
-          <div className="empty-mark">🔒</div>
-          <h2>No HNDL-exposed artefacts found</h2>
-          <p>Either no artefacts match the HNDL criteria in this project, or the risk endpoint has not returned HNDL data yet. Complete Mosca context and rescan.</p>
+          <h2>{review ? "No matching context requests" : "No confirmed exposures in this inventory"}</h2>
+          <p>Check scanner coverage and review unresolved findings before drawing conclusions.</p>
         </div>
       ) : (
         <ul className="hndl-list">
@@ -65,11 +57,14 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
                 <Link to={`/artefacts/${item.id}`} className="hndl-name">{item.name}</Link>
               </div>
               <p className="hndl-summary">
-                {buildHndlSummary(item)}
+                {item.context_reason}
               </p>
               <dl className="hndl-meta">
                 <dt>Algorithm</dt>
                 <dd>{item.algorithm ?? "Unknown"}</dd>
+                <dt>Data sensitivity</dt><dd>{titleCase(item.data_classification ?? "unknown")}</dd>
+                <dt>Secrecy required</dt><dd>{item.confidentiality_years == null ? "Unconfirmed" : item.confidentiality_years + " years"}</dd>
+                <dt>Exposure</dt><dd>{titleCase(item.exposure ?? "unknown")}</dd>
                 <dt>Type</dt>
                 <dd>{titleCase(item.type)}</dd>
                 {item.location && <><dt>Location</dt><dd className="mono">{item.location}</dd></>}
@@ -80,8 +75,4 @@ export function HndlView({ items, loading = false }: HndlViewProps) {
       )}
     </ChartShell>
   );
-}
-
-function buildHndlSummary(item: Artefact): string {
-  return `The inventory links ${item.algorithm ?? item.name} to quantum-vulnerable key establishment protecting data with a recorded confidentiality lifetime. Review the finding and its application context.`;
 }

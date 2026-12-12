@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../hooks/useApi";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -21,12 +20,18 @@ import type { Assessment } from "../api/client";
  * what-if scenario, and recommendation (§9.6e expanded view).
  * Primary persona: Developer / app owner — "What is wrong and what do I change?"
  */
+const contextOptions = {
+  data_classification: ["unknown","public","internal","confidential","restricted"],
+  exposure: ["unknown","isolated","internal","partner","internet"],
+  business_criticality: ["unknown","low","medium","high","critical"],
+};
+
 export function ArtefactPage() {
   const { artefactId = "" } = useParams();
   const api = useApi();
   const { project, user } = useAuth();
-  const [scenario, setScenario] = useState("baseline");
-  const [years, setYears] = useState("10");
+  const cache = useQueryClient();
+  const applications = useQuery({queryKey: ["applications", project?.id], queryFn: api.applications, enabled: !!project});
 
   const detail = useQuery({
     queryKey: ["artefact", artefactId],
@@ -44,7 +49,16 @@ export function ArtefactPage() {
     enabled: !!artefactId && !!project,
   });
   const whatIf = useMutation({
-    mutationFn: () => api.whatIf(artefactId, { x_years: Number(years), scenario }),
+    mutationFn: (input: Record<string, unknown>) => api.whatIf(artefactId, input),
+  });
+  const save = useMutation({
+    mutationFn: (input: Record<string, unknown>) => api.updateContext(artefactId, input),
+    onSuccess: () => {
+      whatIf.reset();
+      for (const key of ["artefact", "artefacts", "risk", "mosca", "migration-plan", "scan-artefacts"]) {
+        void cache.invalidateQueries({queryKey: [key]});
+      }
+    },
   });
 
   if (detail.isPending)
@@ -93,6 +107,8 @@ export function ArtefactPage() {
       <section className="detail-grid">
         {/* §4.6a — evidence at file:line */}
         <Panel title="Evidence" note="Every finding points to the source material that supports it.">
+          <p>{item.algorithm ?? item.name} · {item.key_size_bits == null ? "Key size unobserved" : item.key_size_bits + " bits"}</p>
+          <Link to={`/scans/${item.scan_id}`}>Review scan coverage</Link>
           <EvidenceSection items={data.evidence} fallback={item.location} />
         </Panel>
 
@@ -112,7 +128,7 @@ export function ArtefactPage() {
         {/* §4.6c — Mosca X/Y/Z with arithmetic */}
         <Panel
           title="Mosca timing"
-          note="The migration deadline, shown with its arithmetic."
+          note="These are planning assumptions. Urgency is unknown if any input is missing."
         >
           <div className="mosca">
             {m ? (
@@ -124,25 +140,20 @@ export function ArtefactPage() {
                   tooltip="How long recorded data must stay secret (confidentiality life)."
                 />
                 <MoscaCell
-                  label="Y — quantum break"
+                  label="Y — migration"
                   value={m.y_years}
                   unit="yr"
-                  tooltip="Scenario-based estimate of when a CRQC could break this algorithm."
+                  tooltip="Time needed to complete and verify the migration."
                 />
                 <MoscaCell
-                  label="Z — migration"
+                  label="Z — threat horizon"
                   value={m.z_years}
                   unit="yr"
-                  tooltip="Estimated migration duration: inventory + design + rollout + verification."
+                  tooltip="Assumed time until the quantum threat under this scenario."
                 />
                 <div className="mosca-deadline">
-                  <span>
-                    Migration deadline{" "}
-                    <Tooltip label="How the deadline is calculated" glossaryTerm="Mosca timing">
-                      Deadline = Y − Z. If X &gt; Y − Z, migration is overdue under this scenario.
-                    </Tooltip>
-                  </span>
-                  <b>{m.migration_deadline_year ?? "Needs context"}</b>
+                  <span>X + Y &gt; Z</span>
+                  <b>{m.is_urgent == null ? "Needs context" : m.is_urgent ? "Urgent in this scenario" : "Within horizon"}</b>
                 </div>
               </>
             ) : (
@@ -151,49 +162,73 @@ export function ArtefactPage() {
               </Empty>
             )}
           </div>
+          {m && <p>Assessed {String(verdict?.assessed_at ?? "date unavailable").slice(0,10)} · X from {String(mosca.data?.input_provenance.data_lifetime_years ?? "unconfirmed context")} · Y from {String(mosca.data?.input_provenance.migration_time_years ?? "unconfirmed context")} · Z from {titleCase(m.z_basis ?? "unavailable")}</p>}
         </Panel>
+        {user?.role !== "viewer" && <Panel title="Owner context" note="Confirm how long the data must stay secret. A retention minimum alone cannot determine this.">
+          <form className="what-if" key={artefactId} onSubmit={event => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const payload: Record<string, unknown> = {};
+            for (const [key, raw] of form.entries()) {
+              const value = String(raw).trim();
+              const before = key === "application_id" ? item.application_id : data.context?.[key];
+              if (String(before ?? (key in contextOptions ? "unknown" : "")) !== value)
+                payload[key] = value === "" ? null : key.endsWith("_years") ? Number(value) : value;
+            }
+            if (Object.keys(payload).length) save.mutate(payload);
+          }}>
+            {applications.data && <label>Application<select name="application_id" defaultValue={item.application_id ?? ""}>
+              <option value="">Unassigned</option>
+              {applications.data.map(a => <option value={a.id} key={a.id}>{a.name}</option>)}
+            </select></label>}
+            {Object.entries(contextOptions).map(([key, choices]) => <label key={key}>{titleCase(key)}
+              <select name={key} defaultValue={String(data.context?.[key] ?? "unknown")}>
+                {choices.map(c => <option key={c} value={c}>{titleCase(c)}</option>)}
+              </select>
+            </label>)}
+            <label>Protected data category<input name="data_category" maxLength={128} defaultValue={String(data.context?.data_category ?? "")} /></label>
+            <label>Confidentiality lifetime (years)<input name="data_lifetime_years" type="number" min="0" defaultValue={String(data.context?.data_lifetime_years ?? "")} /></label>
+            <label>Migration time (years)<input name="migration_time_years" type="number" step="any" min="0" defaultValue={String(data.context?.migration_time_years ?? "")} /></label>
+            <button disabled={save.isPending}>Save and reassess</button>
+            {save.isError && <p role="alert">{problem(save.error)}</p>}
+            {save.isSuccess && <p role="status">Assessment updated.</p>}
+          </form>
+        </Panel>}
 
         {/* What-if scenario */}
         <Panel
           title="What-if scenario"
           note="A temporary calculation — it never overwrites the stored assessment."
         >
-          <div className="what-if">
-            <label>
-              Confidentiality life (years){" "}
-              <Tooltip label="What confidentiality life means" glossaryTerm="Mosca timing">
-                X in Mosca: how long data protected by this algorithm must remain secret.
-              </Tooltip>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={years}
-                onChange={(event) => setYears(event.target.value)}
-              />
-            </label>
-            <label>
-              Quantum scenario
-              <select value={scenario} onChange={(event) => setScenario(event.target.value)}>
-                <option value="optimistic">Optimistic (2040+)</option>
-                <option value="baseline">Baseline (2035)</option>
-                <option value="pessimistic">Pessimistic (2030)</option>
+          <form className="what-if" key={artefactId} onChange={() => whatIf.reset()} onSubmit={event => {
+            event.preventDefault();
+            const input: Record<string, unknown> = {};
+            new FormData(event.currentTarget).forEach((v, k) => {
+              if (v !== "") input[k] = k === "scenario" ? v : Number(v);
+            });
+            whatIf.mutate(input);
+          }}>
+            {(["x_years", "y_years", "z_years"] as const).map((key, index) =>
+              <label key={key}>{["X · Secrecy", "Y · Migration", "Z · Threat horizon"][index]} (years)
+                <input type="number" min="0" max="100" step={index ? "any" : 1} name={key}
+                  placeholder={String(m?.[key] ?? "Unknown")} />
+              </label>)}
+            <label>Resource scenario
+              <select name="scenario">
+                <option value="">Project settings</option>
+                {["conservative","baseline","aggressive"].map(key => <option key={key} value={key}>{titleCase(key)}</option>)}
               </select>
             </label>
-            <button
-              onClick={() => whatIf.mutate()}
-              disabled={whatIf.isPending || user?.role === "viewer"}
-            >
-              {whatIf.isPending ? "Calculating…" : "Compare scenario"}
-            </button>
-            {whatIf.data && (
-              <div className="whatif-result">
-                <RiskBadge priority={whatIf.data.assessment.priority as string} />
-                <span>New score: {String(whatIf.data.assessment.final_score ?? "not available")}</span>
-              </div>
-            )}
+            <button disabled={whatIf.isPending}>{whatIf.isPending ? "Calculating…" : "Compare scenario"}</button>
+            {whatIf.data && <div className="whatif-result" role="status">
+              <p>Priority {item.priority} → {whatIf.data.assessment.priority ?? "unknown"}</p>
+              {(["x_years","y_years","z_years"] as const).map(key => m?.[key] !== whatIf.data.assessment.mosca?.[key] &&
+                <p key={key}>{key[0].toUpperCase()} changed from {m?.[key] ?? "unknown"} to {whatIf.data.assessment.mosca?.[key] ?? "unknown"} years.</p>)}
+              <p>{whatIf.data.assessment.mosca?.is_urgent == null ? "Missing timing inputs." : whatIf.data.assessment.mosca.is_urgent ? "X + Y exceeds Z." : "X + Y fits within Z."}</p>
+              <p>{String(whatIf.data.assessment.rationale ?? "")}</p>
+            </div>}
             {whatIf.error && <p className="form-error">{problem(whatIf.error)}</p>}
-          </div>
+          </form>
         </Panel>
       </section>
 
@@ -282,6 +317,10 @@ function EvidenceSection({
 }
 
 function FactorList({ assessment }: { assessment: Assessment }) {
+  if (Array.isArray(assessment.contributions) && assessment.contributions.length)
+    return <ul>{assessment.contributions.map(f => <li key={f.factor}>
+      {titleCase(f.factor)} · {f.has_evidence ? f.points + "/" + f.max_points : "Unobserved"} — {f.reason}
+    </li>)}</ul>;
   const factors = (assessment.factors ?? assessment.factor_breakdown ?? {}) as Record<
     string,
     unknown

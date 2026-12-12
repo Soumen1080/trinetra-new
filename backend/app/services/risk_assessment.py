@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.engines.final_risk_engine import RiskSettings, classify_risk
@@ -30,6 +31,41 @@ from app.schemas.context import ArtefactContext
 from app.schemas.mapping import artefact_from_row, context_from_row
 from app.schemas.recommendation import RecommendationContext, RecommendationRequirements
 from app.schemas.risk import RiskAssessment
+
+
+def current_settings(session: Session, project_id: str) -> RiskSettings:
+    current = session.scalar(
+        select(tables.OrgSettingVersion)
+        .where(
+            tables.OrgSettingVersion.project_id == project_id,
+            tables.OrgSettingVersion.is_active.is_(True),
+        )
+        .order_by(tables.OrgSettingVersion.created_at.desc())
+    )
+    values = current.settings_json if current else {}
+    return RiskSettings(
+        planning_horizon_years=values.get("planning_horizon_years"),
+        scenario=values.get("scenario", "baseline"),
+    )
+
+
+def record_recommendation(
+    session: Session,
+    artefact: CryptoArtefact,
+    assessment: RiskAssessment,
+    profile: PqcEvidenceProfile,
+) -> None:
+    recommendation = recommend_replacement(
+        RecommendationContext(
+            recommendation_id=recommendation_id_for_assessment(assessment.assessment_id),
+            artefact=artefact,
+            assessment=assessment,
+            requirements=RecommendationRequirements(),
+        ),
+        profile,
+    )
+    if recommendation:
+        append_recommendation(session, recommendation)
 
 
 @dataclass(frozen=True)

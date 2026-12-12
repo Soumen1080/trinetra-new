@@ -37,10 +37,10 @@ func NewScanner(cache *PURLCache, budget *ScanBudget, sourceScanner SourceScanne
 
 // ScanResult contains findings and metadata from a transitive scan.
 type ScanResult struct {
-	Findings        []cbom.Finding
-	Cached          int
-	Scanned         int
-	BudgetExceeded  bool
+	Findings         []cbom.Finding
+	Cached           int
+	Scanned          int
+	BudgetExceeded   bool
 	UnavailablePURLs []string // Dependencies we couldn't fetch
 }
 

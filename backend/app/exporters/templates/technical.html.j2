@@ -58,6 +58,14 @@
 {% endblock %}
 
 {% block content %}
+<h2>Scan status and limits</h2>
+<p>{{ scan.status.value }} · {{ scan.artefacts | length }} findings
+{% if scan.coverage.files_scanned is not none %} · {{ scan.coverage.files_scanned }} files inspected{% endif %}
+{% if scan.coverage.objects_inspected is not none %} · {{ scan.coverage.objects_inspected }} objects inspected{% endif %}</p>
+{% if scan.coverage.resolved_revision %}<p>Git revision {{ scan.coverage.resolved_revision }}</p>{% endif %}
+{% if not scan.artefacts %}<p>No assets observed. Review scope and engine coverage before drawing conclusions.</p>{% endif %}
+{% for error in scan.errors %}<p>{{ error.message }}</p>{% endfor %}
+{% for gap in scan.coverage.gaps %}<p>{{ gap.path or "Scan" }} — {{ gap.reason }} ({{ gap.count }})</p>{% endfor %}
 
 {# ── Summary ─────────────────────────────────────────────── #}
 <h2>Inventory Summary</h2>
@@ -104,7 +112,7 @@
             <td><strong>{{ item.name }}</strong></td>
             <td>{{ item.asset_type | replace("_", " ") }}</td>
             <td>{{ item.algorithm or "—" }}</td>
-            <td>{{ item.key_size or "—" }}</td>
+            <td>{{ item.key_size or "Unobserved" }}</td>
             <td>{{ item.mode or "—" }}</td>
             <td>{{ item.quantum_vulnerability | replace("_", " ") }}</td>
             <td>
@@ -150,7 +158,7 @@
         </div>
         <div>
             <div class="label">Key Size</div>
-            {{ item.key_size or "—" }}
+            {{ item.key_size or "Unobserved" }}
         </div>
         <div>
             <div class="label">Mode</div>

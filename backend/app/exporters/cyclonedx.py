@@ -19,7 +19,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from app.models.enums import AssetType, Priority
 from app.schemas.artefact import (
     AlgorithmDetail,
     CertificateDetail,
@@ -27,7 +26,6 @@ from app.schemas.artefact import (
     CryptoArtefact,
     HardwareModuleDetail,
     KeyDetail,
-    LibraryDetail,
     ProtocolDetail,
     RelatedMaterialDetail,
 )
@@ -94,6 +92,11 @@ def _build_bom_envelope(scan_result: ScanResult) -> dict[str, Any]:
 
     metadata: dict[str, Any] = {
         "timestamp": now,
+        "properties": [
+            {"name":"trinetra:status", "value":scan_result.status.value},
+            {"name":"trinetra:coverage", "value":scan_result.coverage.model_dump_json()},
+            *[{"name":"trinetra:error", "value":e.message} for e in scan_result.errors],
+        ],
         "tools": {
             "components": [
                 {

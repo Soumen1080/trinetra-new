@@ -22,7 +22,7 @@ import { titleCase, formatDate } from "../risk";
 export function ScanDetailPage() {
   const { scanId = "" } = useParams();
   const api = useApi();
-  const { token, project } = useAuth();
+  const { project } = useAuth();
   const projectId = project?.id;
   const client = useQueryClient();
 
@@ -42,7 +42,7 @@ export function ScanDetailPage() {
   });
 
   const findings = useQuery({
-    queryKey: ["scan-artefacts", scanId],
+    queryKey: ["scan-artefacts", scanId, scan.data?.status],
     queryFn: () => api.scanArtefacts(scanId, { limit: 100 }),
     enabled: !!scanId && !!project,
     refetchInterval: scan.data?.status === "running" ? 3_000 : false,
@@ -56,18 +56,19 @@ export function ScanDetailPage() {
 
   // §8.5 — WebSocket for live updates (falls back to polling if the connection drops)
   useEffect(() => {
-    if (!token || !projectId || !scanId || !["queued", "running"].includes(scan.data?.status ?? ""))
+    if (!projectId || !scanId || !["queued", "running"].includes(scan.data?.status ?? ""))
       return;
     const protocol = location.protocol === "https:" ? "wss" : "ws";
     const socket = new WebSocket(
-      `${protocol}://${location.host}/ws/scans/${scanId}?access_token=${encodeURIComponent(token)}&project_id=${encodeURIComponent(projectId)}`,
+      `${protocol}://${location.host}/ws/scans/${scanId}?project_id=${encodeURIComponent(projectId)}`,
     );
     socket.onmessage = () => {
       void client.invalidateQueries({ queryKey: ["progress", scanId] });
+      void client.invalidateQueries({ queryKey: ["scan", scanId] });
       void client.invalidateQueries({ queryKey: ["scan-artefacts", scanId] });
     };
     return () => socket.close();
-  }, [client, projectId, scan.data?.status, scanId, token]);
+  }, [client, projectId, scan.data?.status, scanId]);
 
   const cancel = useMutation({
     mutationFn: () => api.cancelScan(scanId),
@@ -89,7 +90,7 @@ export function ScanDetailPage() {
     );
 
   const current = scan.data;
-  const percent = progress.data?.percent ?? (current.status === "succeeded" ? 100 : 0);
+  const percent = ["queued","running"].includes(current.status) ? progress.data?.percent ?? 0 : 100;
   const previous = history.data?.items.find(
     (item) => item.id !== current.id && item.target_identifier === current.target_identifier,
   );
@@ -121,7 +122,7 @@ export function ScanDetailPage() {
           <i style={{ width: `${percent}%` }} className={isActive ? "progress-active" : ""} />
         </div>
         <p className="progress-message">
-          {progress.data?.message ||
+          {(isActive && progress.data?.message) ||
             (current.status === "running"
               ? "Receiving durable progress updates. Polling remains active if the live connection drops."
               : `Scan ${titleCase(current.status)}.`)}
@@ -134,7 +135,7 @@ export function ScanDetailPage() {
             <dl>
               <dt>Current stage</dt>
               <dd>{titleCase(progress.data.stage)}</dd>
-              {Object.entries(progress.data.counts).map(([name, count]) => (
+              {Object.entries(progress.data.counts ?? {}).map(([name, count]) => (
                 <Fragment key={name}>
                   <dt>{titleCase(name)}</dt>
                   <dd>{count.toLocaleString()}</dd>
@@ -168,6 +169,7 @@ export function ScanDetailPage() {
       {current.coverage && (
         <section className="coverage-banner" role="status">
           <h2>Scanner coverage</h2>
+          {current.coverage.resolved_revision && <p>Git revision <code>{current.coverage.resolved_revision}</code></p>}
           <p>Tools: {current.engines?.join(", ") || "Unreported"}</p>
           <p>{current.coverage.objects_inspected != null ? `Objects inspected: ${current.coverage.objects_inspected}` : `Files inspected: ${current.coverage.files_scanned ?? "Unmeasured"}`}.
             {current.artefact_count === 0 && " No cryptographic assets were observed in this scan."}</p>
@@ -208,8 +210,8 @@ export function ScanDetailPage() {
         ) : findings.data?.items.length ? (
           <ArtefactTable rows={findings.data.items} />
         ) : (
-          <Empty title="No findings yet" icon="🔍">
-            The scanner has not emitted crypto artefacts for this target yet.
+          <Empty title={["running","queued"].includes(current.status) ? "No findings yet" : current.status === "succeeded" ? "No findings observed" : "No complete inventory"} icon="🔍">
+            Review scanner coverage and any errors. An empty result cannot establish that the system is safe.
           </Empty>
         )}
       </Panel>

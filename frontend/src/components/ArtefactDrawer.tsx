@@ -112,16 +112,16 @@ export function ArtefactDrawer({ artefactId, close }: ArtefactDrawerProps) {
               <b>{mosca.x_years ?? "Unknown"} yr</b>
             </div>
             <div>
-              <span>Y — quantum break</span>
+              <span>Y — migration</span>
               <b>{mosca.y_years ?? "Unknown"} yr</b>
             </div>
             <div>
-              <span>Z — migration</span>
+              <span>Z — assumed horizon</span>
               <b>{mosca.z_years ?? "Unknown"} yr</b>
             </div>
-            <div className={`mosca-verdict ${mosca.migration_deadline_year ? "deadline" : ""}`}>
-              <span>Deadline (Y − Z)</span>
-              <b>{mosca.migration_deadline_year ?? "Needs context"}</b>
+            <div className={`mosca-verdict ${mosca.is_urgent ? "deadline" : ""}`}>
+              <span>Timing (X + Y &gt; Z)</span>
+              <b>{mosca.is_urgent == null ? "Needs context" : mosca.is_urgent ? "Urgent under this scenario" : "Within horizon"}</b>
             </div>
           </div>
         </>

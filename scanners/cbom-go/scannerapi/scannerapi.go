@@ -85,6 +85,7 @@ type Config struct {
 	ScannerVersion string
 	ScannerName    string
 	ReadyEngines   []string
+	CheckEngine    func(string) bool
 	Logger         *slog.Logger
 	Scan           ScanFunc
 }
@@ -119,7 +120,13 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "invalid credentials")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"scanner": s.cfg.ScannerName, "engines": append([]string{}, s.cfg.ReadyEngines...)})
+		ready := []string{}
+		for _, name := range s.cfg.ReadyEngines {
+			if s.cfg.CheckEngine == nil || s.cfg.CheckEngine(name) {
+				ready = append(ready, name)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"scanner": s.cfg.ScannerName, "engines": ready})
 	})
 	return mux
 }

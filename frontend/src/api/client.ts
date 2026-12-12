@@ -15,7 +15,7 @@ export type WorkDetails = { owner: string; target_system: string; replacement: s
   compatibility_test: string; compatibility_result: "untested" | "passed" | "failed" | "fallback";
   rollback: string; effort: string; evidence: string; followup_scan_id: string;
   status: "planned" | "in_progress" | "blocked" | "complete"; version: number };
-export type PlanItem = WorkDetails & { artefact_id: string; name: string; priority: string | null;
+export type PlanItem = WorkDetails & { source_scan_id: string; artefact_id: string; name: string; priority: string | null;
   purpose: string[]; dependencies: string[]; wave: number | null };
 
 export class ApiError extends Error {
@@ -39,6 +39,10 @@ type RequestOptions = Omit<RequestInit, "body"> & { body?: unknown; mutation?: b
 const apiRoot = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 function messageFrom(body: unknown, fallback: string) {
+  if (typeof body === "object" && body !== null && "message" in body && typeof body.message === "string") {
+    const details = "details" in body && Array.isArray(body.details) ? body.details : [];
+    return details[0]?.msg ?? body.message;
+  }
   if (typeof body === "object" && body !== null && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
@@ -115,11 +119,14 @@ export function createApi(context: ApiContext = {}) {
     // ── Scans ─────────────────────────────────────────────────────────────────
     scans: (offset = 0, limit = 25) => request<ScanList>(`/scans${query({ offset, limit })}`),
     scan: (scanId: string) => request<Scan>(`/scans/${scanId}`),
-    capabilities: () => request<{ targets: Array<{ kind: string; scanner: string; available: boolean; reason: string | null; checked_at: string | null; engines: string[]; approved_targets?: string[] }> }>("/scans/capabilities"),
+    capabilities: () => request<{ targets: Array<{ kind: string; scanner: string; available: boolean; reason: string | null; checked_at: string | null; engines: string[]; directory_enabled?: boolean; approved_targets?: string[] }> }>("/scans/capabilities"),
     createScan: (payload: Record<string, unknown>) =>
       request<Scan>("/scans", { method: "POST", body: payload, mutation: true }),
     cancelScan: (scanId: string) => request<Scan>(`/scans/${scanId}/cancel`, { method: "POST", mutation: true }),
-    progress: (scanId: string) => request<{ percent: number; stage: string; counts: Record<string, number>; message?: string }>(`/scans/${scanId}/progress`),
+    progress: async (scanId: string) => {
+      const events = await request<components["schemas"]["ScanProgressResponse"][]>(`/scans/${scanId}/progress`);
+      return events.at(-1) ?? null;
+    },
     scanArtefacts: (scanId: string, params: Record<string, string | number | undefined | null>) =>
       request<ArtefactList>(`/scans/${scanId}/artefacts${query(params)}`),
 
@@ -201,7 +208,7 @@ export type Assessment = {
   mosca?: Mosca | null;
   [key: string]: unknown;
 };
-export type Mosca = { x_years?: number | null; y_years?: number | null; z_years?: number | null; migration_deadline_year?: number | null; [key: string]: unknown };
+export type Mosca = { x_years?: number | null; y_years?: number | null; z_years?: number | null; is_urgent?: boolean | null; shortfall_years?: number | null; z_basis?: string; [key: string]: unknown };
 export type ArtefactDetail = {
   artefact: Artefact;
   detail: Record<string, unknown> | null;
@@ -231,7 +238,8 @@ export type MoscaTimeline = {
   x_years?: number | null;
   y_years?: number | null;
   z_years?: number | null;
-  migration_deadline_year?: number | null;
+  horizon_basis?: string;
+  assessed_at?: string | null;
   data_classification?: string | null;
   at_risk_count: number;
 };

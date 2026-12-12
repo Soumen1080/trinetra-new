@@ -24,10 +24,10 @@ type Document struct {
 }
 
 type Metadata struct {
-	Properties []Property `json:"properties,omitempty"`
-	Timestamp string           `json:"timestamp"`
-	Tools     []Tool           `json:"tools"`
-	Component *TargetComponent `json:"component,omitempty"`
+	Properties []Property       `json:"properties,omitempty"`
+	Timestamp  string           `json:"timestamp"`
+	Tools      []Tool           `json:"tools"`
+	Component  *TargetComponent `json:"component,omitempty"`
 }
 
 // Tool records what produced the document. A CBOM that cannot say which version
@@ -46,7 +46,7 @@ type TargetComponent struct {
 }
 
 type Component struct {
-	PURL string `json:"purl,omitempty"`
+	PURL             string            `json:"purl,omitempty"`
 	Type             string            `json:"type"`
 	BOMRef           string            `json:"bom-ref"`
 	Name             string            `json:"name"`
@@ -100,11 +100,11 @@ type Property struct {
 // BuildOptions carries the per-scan values that would otherwise make output
 // non-deterministic.
 type BuildOptions struct {
-	Gaps []Gap
-	FilesScanned *int
+	Gaps             []Gap
+	FilesScanned     *int
 	ObjectsInspected *int
-	ScanID     string
-	TargetName string
+	ScanID           string
+	TargetName       string
 	// Timestamp is supplied by the caller rather than read from the clock, so
 	// the same input produces the same document. Determinism is what makes
 	// golden-CBOM diffs meaningful.
@@ -113,10 +113,10 @@ type BuildOptions struct {
 }
 
 type Gap struct {
-	Path string `json:"path,omitempty"`
-	Kind string `json:"kind"`
+	Path   string `json:"path,omitempty"`
+	Kind   string `json:"kind"`
 	Reason string `json:"reason"`
-	Count int `json:"count"`
+	Count  int    `json:"count"`
 }
 
 // Diagnostics from external programs can contain host paths and credentials.
@@ -129,12 +129,12 @@ func gapProperties(gaps []Gap) []Property {
 		if len(engine) > 0 && strings.HasPrefix(g.Kind, "engine_") {
 			reason = engine[0] + ": " + reason
 		}
-		safe := Gap{Kind:g.Kind, Reason:reason, Count:max(1,g.Count)}
+		safe := Gap{Kind: g.Kind, Reason: reason, Count: max(1, g.Count)}
 		if g.Path != "" && !strings.ContainsAny(g.Path, ":\\") && !strings.HasPrefix(g.Path, "/") && !strings.Contains(g.Path, "..") {
 			safe.Path = g.Path
 		}
 		b, _ := json.Marshal(safe)
-		properties = append(properties, Property{Name:"trinetra:coverage_gap", Value:string(b)})
+		properties = append(properties, Property{Name: "trinetra:coverage_gap", Value: string(b)})
 	}
 	return properties
 }
@@ -172,9 +172,9 @@ func Build(findings []Finding, opts BuildOptions) Document {
 		Version:      1,
 		Metadata: Metadata{
 			Properties: properties,
-			Timestamp: opts.Timestamp,
-			Tools:     opts.Tools,
-			Component: &TargetComponent{Type: "application", Name: opts.TargetName},
+			Timestamp:  opts.Timestamp,
+			Tools:      opts.Tools,
+			Component:  &TargetComponent{Type: "application", Name: opts.TargetName},
 		},
 		Components: components,
 	}

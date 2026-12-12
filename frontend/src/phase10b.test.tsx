@@ -44,8 +44,7 @@ vi.mock("./hooks/useApi", () => ({
           x_years: 10,
           y_years: 8,
           z_years: 3,
-          migration_deadline_year: 2029,
-          breach: true,
+          is_urgent: true,
         },
       },
     }),
@@ -305,12 +304,12 @@ describe("Phase 10B — Usability Validation & Accessibility (R21)", () => {
       // Mosca timing parameters
       expect(screen.getByText(/X — data life/i)).toBeInTheDocument();
       expect(screen.getByText("10 yr")).toBeInTheDocument();
-      expect(screen.getByText(/Y — quantum break/i)).toBeInTheDocument();
+      expect(screen.getByText(/Y — migration/i)).toBeInTheDocument();
       expect(screen.getByText("8 yr")).toBeInTheDocument();
-      expect(screen.getByText(/Z — migration/i)).toBeInTheDocument();
+      expect(screen.getByText(/Z — assumed horizon/i)).toBeInTheDocument();
       expect(screen.getByText("3 yr")).toBeInTheDocument();
-      expect(screen.getByText(/Deadline \(Y − Z\)/i)).toBeInTheDocument();
-      expect(screen.getByText("2029")).toBeInTheDocument();
+      expect(screen.getByText(/Timing \(X \+ Y > Z\)/i)).toBeInTheDocument();
+      expect(screen.getByText("Urgent under this scenario")).toBeInTheDocument();
     });
   });
 

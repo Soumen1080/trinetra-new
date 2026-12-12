@@ -68,13 +68,13 @@ func run() error {
 				"engine", e.Name(), "reason", err.Error())
 			continue
 		}
-		ready=append(ready,e.Name())
+		ready = append(ready, e.Name())
 		logger.Info("detection engine ready",
 			"engine", e.Name(), "version", e.Tool().Version)
 	}
 
 	server, err := scannerapi.NewServer(scannerapi.Config{
-		Token: token, ReadyEngines:ready,
+		Token: token, ReadyEngines: ready,
 		ScannerName:    "binary",
 		ScannerVersion: engine.ScannerVersion,
 		Logger:         logger,

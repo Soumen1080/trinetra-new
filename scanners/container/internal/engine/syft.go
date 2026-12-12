@@ -118,9 +118,14 @@ type syftLoc struct {
 
 // Scan runs Syft and adapts its output.
 func (e *SyftEngine) Scan(ctx context.Context, target Target) (Result, error) {
+	source := target.Descriptor()
+	if target.IsImage() {
+		// Explicit registry transport avoids interpreting user input as a local Syft source.
+		source = "registry:" + target.ImageReference
+	}
 	args := []string{
 		"scan",
-		target.Descriptor(),
+		source,
 		"-o", "syft-json",
 		"--quiet",
 	}
